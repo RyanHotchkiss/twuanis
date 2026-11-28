@@ -38,7 +38,7 @@ export function decodeBathroomSelection(value:string):BathroomConstraint[]{
 }
 export function bathroomConstraintLabel(c:BathroomConstraint,language:'en'|'es'):string{
  const number=(v:string)=>language==='es'?v.replace('.',','):v,unit=language==='es'?'Baños':'Bathrooms'
- if(c.kind==='exact')return `${number(c.value)} ${unit}`
+ if(c.kind==='exact')return `${number(c.value)} ${Number(c.value)===1?(language==='es'?'Baño':'Bathroom'):unit}`
  if(c.kind==='category')return `${c.termId==='1131'?'5+':({'1127':'1','1128':'2','1129':'3','1130':'4'} as Record<string,string>)[c.termId]} ${unit} (${language==='es'?'categoría':'category'})`
  return `${c.lowerInclusive?'[':'('}${c.lower===null?'−∞':number(c.lower)}; ${c.upper===null?'+∞':number(c.upper)}${c.upperInclusive?']':')'} ${unit}`
 }

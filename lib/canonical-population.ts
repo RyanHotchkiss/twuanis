@@ -29,7 +29,7 @@ export async function resolvePopulationGeography(filters: Record<string,string|u
   return {resolved,legacy,displayLabels}
 }
 
-export async function hydrateCanonicalPopulation<T extends {id:string;canonical_domain_version?:number|null;transaction_type?:string|null}>(listings:T[], existingEvidence: ReadonlyMap<string,CanonicalEvidence> = new Map(), factDimensions: string[] = ['bedrooms','bathrooms','parking','year_built'], semanticDimensions: string[] = ['property_type']) {
+export async function hydrateCanonicalPopulation<T extends {id:string;canonical_domain_version?:number|null;transaction_type?:string|null}>(listings:T[], existingEvidence: ReadonlyMap<string,CanonicalEvidence> = new Map(), factDimensions: string[] = ['bedrooms','bathrooms','parking','year_built'], semanticDimensions: string[] = ['property_type'], includePresentation = false) {
   const canonical = listings.filter(l=>l.canonical_domain_version===1)
   if (!canonical.length) return listings
   const acquired = await readCanonicalListingEvidence(canonical.filter(l=>!existingEvidence.has(l.id)).map(l=>l.id),{
@@ -37,6 +37,19 @@ export async function hydrateCanonicalPopulation<T extends {id:string;canonical_
     semantics:semanticDimensions,
   })
   const evidence = new Map([...existingEvidence,...acquired])
+  // Presentation labels are acquired once per listing batch, never per card.
+  const presentationLabels: Record<string,{en:string|null;es:string|null}> = {}
+  if (includePresentation) {
+    const ids = [...new Set(canonical.flatMap(listing => {
+      const e = evidence.get(listing.id)!
+      return [...e.selections.map(term => term.ontology_term_id), ...e.facts.flatMap(fact => fact.kind === 'category' && fact.category_term_id ? [fact.category_term_id] : [])]
+    }))]
+    for (let offset=0;offset<ids.length;offset+=100) {
+      const {data,error} = await supabaseAdmin.from('ontology_terms').select('id,term_name_en,term_name_es').in('id',ids.slice(offset,offset+100))
+      if (error || !data || data.length !== ids.slice(offset,offset+100).length) throw new Error('Canonical presentation labels unavailable.')
+      for (const term of data) presentationLabels[String(term.id)]={en:term.term_name_en,es:term.term_name_es}
+    }
+  }
   return listings.map(listing=>{
     if (listing.canonical_domain_version!==1) return listing
     if (listing.transaction_type!=='sale' && listing.transaction_type!=='rent') {
@@ -58,6 +71,7 @@ export async function hydrateCanonicalPopulation<T extends {id:string;canonical_
       ...factProjection,
       ...(factDimensions.includes('bathrooms')?{bathroom_evidence:facts.bathrooms??null}:{}),
       canonicalEvidence:e,
+      ...(includePresentation ? {canonicalPresentation:{facts:e.facts,labels:Object.fromEntries([...e.selections.map(term=>term.ontology_term_id),...e.facts.flatMap(fact=>fact.category_term_id?[fact.category_term_id]:[])].map(id=>[id,presentationLabels[id]]))}} : {}),
       canonicalGeography:{source:{province:null,canton:null,district:null},province,canton,district,
         reasons:{province:'resolved',canton:'resolved',district:district?'resolved':'missing'},complete:true},
     }

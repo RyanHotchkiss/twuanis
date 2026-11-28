@@ -30,6 +30,7 @@ type EnglishPresentationListing = ListingMonetaryInput & {
   property_area?: string | number | null
   construction_area?: string | number | null
   canonicalEvidence?: CanonicalEvidence
+  canonicalPresentation?: { labels: Record<string,{en:string|null;es:string|null}> }
 }
 
 export async function resolveSpanishListingContent<
@@ -72,32 +73,31 @@ async function resolveCanonicalListingContent<
   }
 
   const semanticIds = [
-    ...new Set(evidence.selections.map(term => term.ontology_term_id))
-  ]
-
-  const { data, error } = await supabaseAdmin
-    .from('ontology_terms')
-    .select('id,term_type,term_name_en,term_name_es')
-    .in('id', semanticIds)
-
-  if (error || !data || data.length !== semanticIds.length) {
-    throw new Error('Canonical English ontology labels could not be resolved.')
-  }
+  ...new Set([
+    ...evidence.selections.map(
+      term => term.ontology_term_id
+    ),
+    ...evidence.facts.flatMap(fact =>
+      fact.kind === 'category' && fact.category_term_id
+        ? [fact.category_term_id]
+        : []
+    )
+  ])
+]
 
   const englishLabels = new Map<string, string>()
-
-  for (const term of data) {
-    if (
-      typeof term[language === 'en' ? 'term_name_en' : 'term_name_es'] !== 'string' ||
-      !term[language === 'en' ? 'term_name_en' : 'term_name_es']?.trim()
-    ) {
-      throw new Error('A canonical English ontology label is missing.')
+  const batched = listing.canonicalPresentation?.labels
+  if (batched) {
+    for (const id of semanticIds) {
+      const label=batched[id]?.[language]
+      if (typeof label !== 'string' || !label.trim()) throw new Error('A canonical ontology label is missing.')
+      englishLabels.set(id,label.trim())
     }
-
-    englishLabels.set(
-      String(term.id),
-      (language === 'en' ? term.term_name_en : term.term_name_es)!.trim()
-    )
+  } else {
+    // Non-marketplace callers retain the established single-listing path.
+    const {data,error}=await supabaseAdmin.from('ontology_terms').select('id,term_type,term_name_en,term_name_es').in('id',semanticIds)
+    if(error||!data||data.length!==semanticIds.length) throw new Error('Canonical ontology labels could not be resolved.')
+    for(const term of data){const label=term[language==='en'?'term_name_en':'term_name_es'];if(typeof label!=='string'||!label.trim())throw new Error('A canonical ontology label is missing.');englishLabels.set(String(term.id),label.trim())}
   }
 
   const labelsFor = (dimension: string): string[] => {
@@ -168,11 +168,20 @@ async function resolveCanonicalListingContent<
     parking: exactFact('parking'),
     year_built: exactFact('year_built'),
 
+    canonical_facts: evidence.facts.map(fact => ({
+      ...fact,
+      category_label: fact.category_term_id
+        ? englishLabels.get(fact.category_term_id)
+        : undefined
+    })),
+
     utility: labelsFor('utility'),
     environment: labelsFor('environment'),
     terrain: labelsFor('terrain'),
     accessibility: labelsFor('accessibility'),
-    legal_status: labelsFor('legal_status')
+    legal_status: labelsFor('legal_status'),
+
+
   }
 
   const title = generatePublicListingTitle(propertyData, language)

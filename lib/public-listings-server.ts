@@ -131,7 +131,7 @@ export async function getPublicListings(
     )
   }
 
-  return hydrateCanonicalPopulation(data || [])
+  return hydrateCanonicalPopulation(data || [],new Map(),undefined,undefined,true)
 }
 
 export const getPublicListingById=cache(async function getPublicListingById(
@@ -163,7 +163,28 @@ export const getPublicListingById=cache(async function getPublicListingById(
   }
 
   if(!data)return null
-  const hydrated=(await hydrateCanonicalPopulation([data],new Map(),undefined,['property_type','utility','environment','terrain','accessibility','legal_status']))[0]
+  const hydrated = (
+  await hydrateCanonicalPopulation(
+    [data],
+    new Map(),
+    [
+      'bedrooms',
+      'bathrooms',
+      'parking',
+      'year_built',
+      'distance_to_paved_road'
+    ],
+    [
+      'property_type',
+      'utility',
+      'environment',
+      'terrain',
+      'accessibility',
+      'legal_status'
+    ],
+    true
+  )
+)[0]
   const {data:current,error:revisionError}=await supabaseAdmin.from('listings')
     .select('listing_status,canonical_revision::text,transaction_type').eq('id',listingId).maybeSingle()
   if(revisionError)throw new Error('Public listing verification unavailable.')
@@ -307,7 +328,7 @@ export async function getPublicListingsByIds(
     )
   }
 
-  return hydrateCanonicalPopulation(data || [],existingEvidence)
+  return hydrateCanonicalPopulation(data || [],existingEvidence,undefined,undefined,true)
 }
 export async function getPublicListingPage(transaction:PublicListingTransaction,filters:Record<string,unknown>,page:number,size:number,fx:number) {
  const {data,error}=await supabaseAdmin.rpc('read_marketplace_listing_page',{p_transaction:transaction,p_filters:filters,p_page:page-1,p_size:size,p_fx:fx,p_addon:canonicalAddonPlacementEnabled()})
@@ -330,7 +351,8 @@ export async function getPublicListingPage(transaction:PublicListingTransaction,
       'terrain',
       'accessibility',
       'legal_status'
-    ]
+    ],
+    true
   )
 }
 }

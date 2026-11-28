@@ -1,3 +1,7 @@
+import type { CanonicalFact } from '@/lib/canonical-listing-reader'
+
+type DescriptionFact = CanonicalFact & { category_label?: string }
+
 type Language = 'en' | 'es'
 
 type PropertyData = {
@@ -12,6 +16,7 @@ type PropertyData = {
   bathrooms?: string
   parking?: string
   year_built?: string
+  canonical_facts?: DescriptionFact[]
   utility?: string[]
   environment?: string[]
   terrain?: string[]
@@ -195,6 +200,70 @@ export function generatePublicListingTitle(
   ].filter(Boolean).join(' ')
 }
 
+function formatDescriptionFact(
+  fact: DescriptionFact,
+  language: Language
+): string | null {
+  const spanish = language === 'es'
+
+  const format = (value: string | null): string | null => {
+    if (value === null || value.trim() === '') return null
+
+    const numeric = Number(value)
+
+    if (!Number.isFinite(numeric) || numeric < 0) {
+      return null
+    }
+
+    return formatNumber(numeric, language)
+  }
+
+  if (fact.kind === 'exact') {
+    return format(fact.exact_value)
+  }
+
+  if (fact.kind === 'category') {
+    return fact.category_label?.trim() || null
+  }
+
+  if (fact.kind === 'range') {
+    const lower = format(fact.range_lower)
+    const upper = format(fact.range_upper)
+
+    const conditions: string[] = []
+
+    if (lower !== null) {
+      conditions.push(
+        fact.lower_inclusive
+          ? spanish
+            ? `${lower} o más`
+            : `${lower} or more`
+          : spanish
+            ? `más de ${lower}`
+            : `more than ${lower}`
+      )
+    }
+
+    if (upper !== null) {
+      conditions.push(
+        fact.upper_inclusive
+          ? spanish
+            ? `${upper} o menos`
+            : `${upper} or less`
+          : spanish
+            ? `menos de ${upper}`
+            : `less than ${upper}`
+      )
+    }
+
+    return conditions.length
+      ? conditions.join(spanish ? ' y ' : ' and ')
+      : null
+  }
+
+  return null
+}
+
 export function generatePublicListingDescription(
   data: PropertyData,
   language: Language
@@ -209,9 +278,6 @@ export function generatePublicListingDescription(
     data.construction_area
   )
 
-  const bedrooms = positiveNumber(data.bedrooms)
-  const bathrooms = positiveNumber(data.bathrooms)
-  const parking = positiveNumber(data.parking)
 
   const price = priceOf(data, language)
 
@@ -257,64 +323,206 @@ export function generatePublicListingDescription(
     }
   }
 
-  const features: string[] = []
+  const facts = new Map((data.canonical_facts ?? []).map(fact => [fact.dimension, fact]))
+  const factText = (dimension: string): string | null => { const fact = facts.get(dimension); return fact ? formatDescriptionFact(fact, language) : null }
+  const join = (values: string[]) => new Intl.ListFormat(spanish ? 'es' : 'en', {style: 'long', type: 'conjunction'}).format(values)
 
-  if (bedrooms !== null) {
-    features.push(
-      `${number(bedrooms)} ${
-        spanish
-          ? bedrooms === 1 ? 'habitación' : 'habitaciones'
-          : bedrooms === 1 ? 'bedroom' : 'bedrooms'
+  // PROPERTY CONFIGURATION
+
+  const configuration: string[] = []
+
+  const configurationDimensions = [
+    {
+      dimension: 'bedrooms',
+      singular: spanish ? 'habitación' : 'bedroom',
+      plural: spanish ? 'habitaciones' : 'bedrooms',
+      zero: spanish
+        ? 'sin habitaciones independientes'
+        : 'no separate bedrooms',
+      label: spanish ? 'Habitaciones' : 'Bedrooms',
+      fallback: data.bedrooms
+    },
+    {
+      dimension: 'bathrooms',
+      singular: spanish ? 'baño' : 'bathroom',
+      plural: spanish ? 'baños' : 'bathrooms',
+      zero: spanish
+        ? 'sin baños'
+        : 'no bathrooms',
+      label: spanish ? 'Baños' : 'Bathrooms',
+      fallback: data.bathrooms
+    },
+    {
+      dimension: 'parking',
+      singular: spanish
+        ? 'espacio de estacionamiento'
+        : 'parking space',
+      plural: spanish
+        ? 'espacios de estacionamiento'
+        : 'parking spaces',
+      zero: spanish
+        ? 'sin espacios de estacionamiento'
+        : 'no parking spaces',
+      label: spanish
+        ? 'Estacionamiento'
+        : 'Parking',
+      fallback: data.parking
+    }
+  ]
+
+  const nonExactConfiguration: string[] = []
+
+  for (const item of configurationDimensions) {
+    const fact = facts.get(item.dimension)
+
+    if (fact && fact.kind !== 'exact') {
+      const text = factText(item.dimension)
+
+      if (text !== null) {
+        nonExactConfiguration.push(
+          `${item.label}: ${text}.`
+        )
+      }
+
+      continue
+    }
+
+    const raw = fact
+      ? fact.exact_value
+      : item.fallback
+
+    if (
+      raw === null ||
+      raw === undefined ||
+      String(raw).trim() === ''
+    ) continue
+
+    const value = Number(raw)
+
+    if (!Number.isFinite(value) || value < 0) {
+      continue
+    }
+
+    if (value === 0) {
+      configuration.push(item.zero)
+      continue
+    }
+
+    configuration.push(
+      `${number(value)} ${
+        value === 1
+          ? item.singular
+          : item.plural
       }`
     )
   }
 
-  if (bathrooms !== null) {
-    features.push(
-      `${number(bathrooms)} ${
-        spanish
-          ? bathrooms === 1 ? 'baño' : 'baños'
-          : bathrooms === 1 ? 'bathroom' : 'bathrooms'
-      }`
-    )
-  }
+  const configurationSentences: string[] = []
 
-  if (parking !== null) {
-    features.push(
-      `${number(parking)} ${
-        spanish
-          ? parking === 1
-            ? 'espacio de estacionamiento'
-            : 'espacios de estacionamiento'
-          : parking === 1
-            ? 'parking space'
-            : 'parking spaces'
-      }`
-    )
-  }
-
-  if (features.length) {
-    const featureText = new Intl.ListFormat(
-      spanish ? 'es' : 'en',
-      { style: 'long', type: 'conjunction' }
-    ).format(features)
-
-    sentences.push(
+  if (configuration.length) {
+    configurationSentences.push(
       spanish
-        ? `La propiedad dispone de ${featureText}.`
-        : `The property features ${featureText}.`
+        ? `Configuración de la propiedad: ${join(configuration)}.`
+        : `Property configuration: ${join(configuration)}.`
     )
   }
 
-  const year = positiveNumber(data.year_built)
+  configurationSentences.push(
+    ...nonExactConfiguration
+  )
 
-  if (year !== null && Number.isInteger(year)) {
+  if (configurationSentences.length) {
     sentences.push(
-      spanish
-        ? `Año de construcción registrado: ${year}.`
-        : `Recorded construction year: ${year}.`
+      configurationSentences.join(' ')
     )
   }
+
+  // CONSTRUCTION YEAR
+
+  const yearFact = facts.get('year_built')
+
+  if (yearFact) {
+    if (yearFact.kind === 'exact') {
+      const year = Number(yearFact.exact_value)
+
+      if (
+        Number.isInteger(year) &&
+        year > 0
+      ) {
+        sentences.push(
+          spanish
+            ? `La propiedad registra un año de construcción de ${year}.`
+            : `The recorded year of construction is ${year}.`
+        )
+      }
+    }
+
+    if (yearFact.kind === 'category') {
+      const label = factText('year_built')
+
+      if (label) {
+        sentences.push(
+          spanish
+            ? `Período de construcción registrado: ${label}.`
+            : `Recorded construction period: ${label}.`
+        )
+      }
+    }
+
+    if (yearFact.kind === 'range') {
+      const conditions: string[] = []
+
+      if (yearFact.range_lower !== null) {
+        const year = yearFact.range_lower
+
+        conditions.push(
+          yearFact.lower_inclusive
+            ? spanish
+              ? `en ${year} o después`
+              : `in ${year} or later`
+            : spanish
+              ? `después de ${year}`
+              : `after ${year}`
+        )
+      }
+
+      if (yearFact.range_upper !== null) {
+        const year = yearFact.range_upper
+
+        conditions.push(
+          yearFact.upper_inclusive
+            ? spanish
+              ? `en ${year} o antes`
+              : `in ${year} or earlier`
+            : spanish
+              ? `antes de ${year}`
+              : `before ${year}`
+        )
+      }
+
+      if (conditions.length) {
+        sentences.push(
+          spanish
+            ? `La construcción se registra ${conditions.join(' y ')}.`
+            : `Construction is recorded as having occurred ${conditions.join(' and ')}.`
+        )
+      }
+    }
+  } else {
+    const year = positiveNumber(data.year_built)
+
+    if (
+      year !== null &&
+      Number.isInteger(year)
+    ) {
+      sentences.push(
+        spanish
+          ? `Año de construcción registrado: ${year}.`
+          : `Recorded construction year: ${year}.`
+      )
+    }
+  }
+
 
   const sections: [
     string[] | undefined,

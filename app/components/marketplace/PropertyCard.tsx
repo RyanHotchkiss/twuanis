@@ -1,6 +1,7 @@
 "use client"
 import {productAction} from '@/lib/measurement/journey-client'
 import {bathroomPresentation} from '@/lib/bathroom-presentation'
+import {characteristicCardText} from '@/lib/canonical-characteristic-presentation'
 
 import {useRef,useState} from 'react'
 import {PropertyAuthenticationRequired,propertySignIn,propertyInteractionMessage} from '@/lib/property-interaction-errors'
@@ -471,25 +472,14 @@ export default function PropertyCard({
                 </span>
               )}
 
-            {property.bedrooms && (
-              <span style={pill(theme)}>
-                {property.bedrooms}{' '}
-                {bedsLabel}
-              </span>
-            )}
-
-            {bathroomPresentation(property,language) && (
-              <span style={pill(theme)}>
-                {bathroomPresentation(property,language)}
-              </span>
-            )}
-
-            {property.parking && (
-              <span style={pill(theme)}>
-                {property.parking}{' '}
-                {parkingLabel}
-              </span>
-            )}
+            {(['bedrooms','bathrooms','parking','year_built'] as const).map(dimension=>{
+              const typed=characteristicCardText(property,dimension,language)
+              if (property.canonicalEvidence || property.canonicalPresentation) return typed===null?null:<span key={dimension} style={pill(theme)}>{typed}</span>
+              const fallback=dimension==='bathrooms'?bathroomPresentation(property,language):dimension==='year_built'?property.year_built_range:property[dimension]
+              if(fallback===null||fallback===undefined||fallback==='')return null
+              const label=dimension==='bedrooms'?bedsLabel:dimension==='parking'?parkingLabel:dimension==='year_built'?(language==='es'?'Año de construcción':'Year built'):''
+              return <span key={dimension} style={pill(theme)}>{fallback}{label?` ${label}`:''}</span>
+            })}
           </div>
         </div>
       </article>
