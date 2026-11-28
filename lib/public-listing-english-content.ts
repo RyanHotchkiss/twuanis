@@ -31,6 +31,7 @@ type EnglishPresentationListing = ListingMonetaryInput & {
   construction_area?: string | number | null
   canonicalEvidence?: CanonicalEvidence
   canonicalPresentation?: { labels: Record<string,{en:string|null;es:string|null}> }
+  supplementaryPresentation?: { en: string[]; es: string[] }
 }
 
 export async function resolveSpanishListingContent<
@@ -180,6 +181,7 @@ async function resolveCanonicalListingContent<
     terrain: labelsFor('terrain'),
     accessibility: labelsFor('accessibility'),
     legal_status: labelsFor('legal_status'),
+    source_reported_characteristics: listing.supplementaryPresentation?.[language] ?? [],
 
 
   }

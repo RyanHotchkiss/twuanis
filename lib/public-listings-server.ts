@@ -131,11 +131,12 @@ export async function getPublicListings(
     )
   }
 
-  return hydrateCanonicalPopulation(data || [],new Map(),undefined,undefined,true)
+  return hydrateCanonicalPopulation(data || [],new Map(),undefined,['property_type','utility','environment','terrain','accessibility','legal_status'],true)
 }
 
 export const getPublicListingById=cache(async function getPublicListingById(
-  listingId: string
+  listingId: string,
+  includeSupplementary = true
 ) {
   const {
     data,
@@ -182,7 +183,8 @@ export const getPublicListingById=cache(async function getPublicListingById(
       'accessibility',
       'legal_status'
     ],
-    true
+    true,
+    includeSupplementary
   )
 )[0]
   const {data:current,error:revisionError}=await supabaseAdmin.from('listings')
@@ -328,7 +330,7 @@ export async function getPublicListingsByIds(
     )
   }
 
-  return hydrateCanonicalPopulation(data || [],existingEvidence,undefined,undefined,true)
+  return hydrateCanonicalPopulation(data || [],existingEvidence,undefined,['property_type','utility','environment','terrain','accessibility','legal_status'],true)
 }
 export async function getPublicListingPage(transaction:PublicListingTransaction,filters:Record<string,unknown>,page:number,size:number,fx:number) {
  const {data,error}=await supabaseAdmin.rpc('read_marketplace_listing_page',{p_transaction:transaction,p_filters:filters,p_page:page-1,p_size:size,p_fx:fx,p_addon:canonicalAddonPlacementEnabled()})

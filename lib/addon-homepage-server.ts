@@ -36,7 +36,7 @@ export async function loadAdvertisingPlacements(
  if(ids.some(id=>typeof id!=='string'||!/^[0-9a-f-]{36}$/i.test(id)))throw Error('Invalid advertising identity')
  if(!ids.length)return {spotlight:[],featured:[]}
  const context=await resolveMarketAnalyticalContext()
- const rows=await Promise.all(ids.map(id=>getPublicListingById(id)))
+ const rows=await Promise.all(ids.map(id=>getPublicListingById(id,false)))
  const localizedRows = await Promise.all(
   rows.map(async row => {
     if (!row) return null

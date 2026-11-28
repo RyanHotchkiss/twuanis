@@ -29,7 +29,32 @@ export async function resolvePopulationGeography(filters: Record<string,string|u
   return {resolved,legacy,displayLabels}
 }
 
-export async function hydrateCanonicalPopulation<T extends {id:string;canonical_domain_version?:number|null;transaction_type?:string|null}>(listings:T[], existingEvidence: ReadonlyMap<string,CanonicalEvidence> = new Map(), factDimensions: string[] = ['bedrooms','bathrooms','parking','year_built'], semanticDimensions: string[] = ['property_type'], includePresentation = false) {
+// Read already-extracted advertiser claims in batches. Raw source text and
+// observation identities remain server-side and are never included in output.
+async function supplementaryLabels(listings: Array<{id:string; listing_origin?:unknown; source_name?:unknown; source_listing_id?:unknown}>, canonical: ReadonlyMap<string,CanonicalEvidence>): Promise<Map<string,{en:string[];es:string[]}>> {
+  const out = new Map<string,{en:string[];es:string[]}>()
+  const imported = listings.filter(l => l.listing_origin === 'imported' && typeof l.source_name === 'string' && typeof l.source_listing_id === 'string')
+  const byId = new Map(imported.map(l => [l.id,l]))
+  const allowed = new Set(['utility','environment','terrain','accessibility'])
+  for (let offset=0; offset<imported.length; offset+=100) {
+    const ids=imported.slice(offset,offset+100).map(l=>l.id)
+    const {data,error}=await supabaseAdmin.rpc('read_supplementary_presentation_batch',{p_listing_ids:ids})
+    if(error||!Array.isArray(data)) throw new Error('Supplementary presentation unavailable.')
+    for(const e of data) {
+      if(!byId.has(e.listing_id) || !Array.isArray(e.semantic_characteristics)) continue
+      const value=out.get(e.listing_id) ?? {en:[],es:[]}
+      for(const item of e.semantic_characteristics) {
+        if(!item || !allowed.has(item.dimension) || canonical.get(e.listing_id)?.selections.some(selection=>selection.dimension===item.dimension) || typeof item.ontology_term_id!=='string' || !/^\d+$/.test(item.ontology_term_id) || typeof item.label_en!=='string' || typeof item.label_es!=='string') continue
+        const en=item.label_en.trim(), es=item.label_es.trim()
+        if(en && es && !value.en.includes(en)) {value.en.push(en); value.es.push(es)}
+      }
+      out.set(e.listing_id,value)
+    }
+  }
+  return out
+}
+
+export async function hydrateCanonicalPopulation<T extends {id:string;canonical_domain_version?:number|null;transaction_type?:string|null}>(listings:T[], existingEvidence: ReadonlyMap<string,CanonicalEvidence> = new Map(), factDimensions: string[] = ['bedrooms','bathrooms','parking','year_built'], semanticDimensions: string[] = ['property_type'], includePresentation = false, includeSupplementary = true) {
   const canonical = listings.filter(l=>l.canonical_domain_version===1)
   if (!canonical.length) return listings
   const acquired = await readCanonicalListingEvidence(canonical.filter(l=>!existingEvidence.has(l.id)).map(l=>l.id),{
@@ -49,6 +74,11 @@ export async function hydrateCanonicalPopulation<T extends {id:string;canonical_
       if (error || !data || data.length !== ids.slice(offset,offset+100).length) throw new Error('Canonical presentation labels unavailable.')
       for (const term of data) presentationLabels[String(term.id)]={en:term.term_name_en,es:term.term_name_es}
     }
+  }
+  let supplementary = new Map<string,{en:string[];es:string[]}>()
+  if (includePresentation && includeSupplementary) {
+    try { supplementary = await supplementaryLabels(listings as Array<T & {listing_origin?:unknown;source_name?:unknown;source_listing_id?:unknown}>,evidence) }
+    catch { console.warn('Supplementary presentation unavailable; displaying canonical information only.') }
   }
   return listings.map(listing=>{
     if (listing.canonical_domain_version!==1) return listing
@@ -72,6 +102,7 @@ export async function hydrateCanonicalPopulation<T extends {id:string;canonical_
       ...(factDimensions.includes('bathrooms')?{bathroom_evidence:facts.bathrooms??null}:{}),
       canonicalEvidence:e,
       ...(includePresentation ? {canonicalPresentation:{facts:e.facts,labels:Object.fromEntries([...e.selections.map(term=>term.ontology_term_id),...e.facts.flatMap(fact=>fact.category_term_id?[fact.category_term_id]:[])].map(id=>[id,presentationLabels[id]]))}} : {}),
+      ...(includePresentation && supplementary.has(listing.id) ? {supplementaryPresentation:supplementary.get(listing.id)} : {}),
       canonicalGeography:{source:{province:null,canton:null,district:null},province,canton,district,
         reasons:{province:'resolved',canton:'resolved',district:district?'resolved':'missing'},complete:true},
     }

@@ -1,8 +1,10 @@
 import type { CanonicalFact } from '@/lib/canonical-listing-reader'
 
-type DescriptionFact = CanonicalFact & { category_label?: string }
-
 type Language = 'en' | 'es'
+
+type DescriptionFact = CanonicalFact & {
+  category_label?: string
+}
 
 type PropertyData = {
   property_type?: string
@@ -24,6 +26,7 @@ type PropertyData = {
   legal_status?: string[]
   asking_price?: number
   currency?: 'USD' | 'CRC'
+  source_reported_characteristics?: string[]
 }
 
 const propertyTypes: Record<string, [string, string]> = {
@@ -268,64 +271,122 @@ export function generatePublicListingDescription(
   data: PropertyData,
   language: Language
 ): string {
-  const sentences: string[] = []
+  const spanish = language === 'es'
 
-  const type = typeOf(data, language)
-  const location = locationOf(data)
-  const transaction = transactionOf(data, language)
-  const propertyArea = positiveNumber(data.property_area)
-  const constructionArea = positiveNumber(
-    data.construction_area
-  )
-
-
-  const price = priceOf(data, language)
+  const paragraphs: string[] = []
 
   const number = (value: number) =>
     formatNumber(value, language)
 
-  const spanish = language === 'es'
+  const rounded = (value: number) =>
+    new Intl.NumberFormat('en-US', {
+      maximumFractionDigits: 2
+    }).format(value)
+
+  const join = (values: string[]) =>
+    new Intl.ListFormat(
+      spanish ? 'es' : 'en',
+      {
+        style: 'long',
+        type: 'conjunction'
+      }
+    ).format(values)
+
+  const type = typeOf(data, language)
+  const location = locationOf(data)
+  const transaction = transactionOf(data, language)
+
+  const propertyArea = positiveNumber(
+    data.property_area
+  )
+
+  const constructionArea = positiveNumber(
+    data.construction_area
+  )
+
+  const price = priceOf(data, language)
+
+  const facts = new Map(
+    (data.canonical_facts ?? []).map(
+      fact => [fact.dimension, fact]
+    )
+  )
+
+  const factText = (
+    dimension: string
+  ): string | null => {
+    const fact = facts.get(dimension)
+
+    if (!fact) return null
+
+    return formatDescriptionFact(
+      fact,
+      language
+    )
+  }
+
+  // PROPERTY IDENTIFICATION
 
   const introduction = [
     type,
-    spanish ? transaction : transaction.toLowerCase(),
+    spanish
+      ? transaction
+      : transaction.toLowerCase(),
     location
       ? `${spanish ? 'en' : 'in'} ${location}, Costa Rica`
       : ''
   ].filter(Boolean).join(' ')
 
-  sentences.push(`${introduction}.`)
+  paragraphs.push(`${introduction}.`)
+
+  // PROPERTY MEASUREMENTS
+
+  const measurements: string[] = []
+
+  if (propertyArea !== null) {
+    const hectares = propertyArea / 10000
+
+    const areaText =
+      propertyArea >= 10000
+        ? spanish
+          ? `${number(propertyArea)} m² (${number(hectares)} hectáreas)`
+          : `${number(propertyArea)} m² (${number(hectares)} hectares)`
+        : `${number(propertyArea)} m²`
+
+    measurements.push(
+      spanish
+        ? `La superficie del terreno es de ${areaText}.`
+        : `The property encompasses ${areaText} of land.`
+    )
+  }
+
+  if (constructionArea !== null) {
+    measurements.push(
+      spanish
+        ? `El área de construcción es de ${number(constructionArea)} m².`
+        : `The recorded construction area is ${number(constructionArea)} m².`
+    )
+  }
 
   if (
     propertyArea !== null &&
     constructionArea !== null
   ) {
-    sentences.push(
-      spanish
-        ? `La propiedad cuenta con ${number(propertyArea)} m² de terreno y ${number(constructionArea)} m² de construcción.`
-        : `The property includes ${number(propertyArea)} m² of land and ${number(constructionArea)} m² of construction.`
-    )
-  } else {
-    if (propertyArea !== null) {
-      sentences.push(
-        spanish
-          ? `La superficie del terreno es de ${number(propertyArea)} m².`
-          : `The property has a land area of ${number(propertyArea)} m².`
-      )
-    }
+    const constructionToLand =
+      (constructionArea / propertyArea) * 100
 
-    if (constructionArea !== null) {
-      sentences.push(
+    if (Number.isFinite(constructionToLand)) {
+      measurements.push(
         spanish
-          ? `El área de construcción es de ${number(constructionArea)} m².`
-          : `The construction area is ${number(constructionArea)} m².`
+          ? `La relación entre el área de construcción y la superficie del terreno es de ${rounded(constructionToLand)}%.`
+          : `The construction-to-land area ratio is ${rounded(constructionToLand)}%.`
       )
     }
   }
 
-  const facts = new Map((data.canonical_facts ?? []).map(fact => [fact.dimension, fact]))
-  const factText = (dimension: string): string | null => { const fact = facts.get(dimension); return fact ? formatDescriptionFact(fact, language) : null }
-  const join = (values: string[]) => new Intl.ListFormat(spanish ? 'es' : 'en', {style: 'long', type: 'conjunction'}).format(values)
+  if (measurements.length) {
+    paragraphs.push(measurements.join(' '))
+  }
 
   // PROPERTY CONFIGURATION
 
@@ -432,7 +493,7 @@ export function generatePublicListingDescription(
   )
 
   if (configurationSentences.length) {
-    sentences.push(
+    paragraphs.push(
       configurationSentences.join(' ')
     )
   }
@@ -449,7 +510,7 @@ export function generatePublicListingDescription(
         Number.isInteger(year) &&
         year > 0
       ) {
-        sentences.push(
+        paragraphs.push(
           spanish
             ? `La propiedad registra un año de construcción de ${year}.`
             : `The recorded year of construction is ${year}.`
@@ -461,7 +522,7 @@ export function generatePublicListingDescription(
       const label = factText('year_built')
 
       if (label) {
-        sentences.push(
+        paragraphs.push(
           spanish
             ? `Período de construcción registrado: ${label}.`
             : `Recorded construction period: ${label}.`
@@ -501,7 +562,7 @@ export function generatePublicListingDescription(
       }
 
       if (conditions.length) {
-        sentences.push(
+        paragraphs.push(
           spanish
             ? `La construcción se registra ${conditions.join(' y ')}.`
             : `Construction is recorded as having occurred ${conditions.join(' and ')}.`
@@ -515,7 +576,7 @@ export function generatePublicListingDescription(
       year !== null &&
       Number.isInteger(year)
     ) {
-      sentences.push(
+      paragraphs.push(
         spanish
           ? `Año de construcción registrado: ${year}.`
           : `Recorded construction year: ${year}.`
@@ -523,46 +584,111 @@ export function generatePublicListingDescription(
     }
   }
 
+  // CANONICAL SEMANTIC CHARACTERISTICS
 
-  const sections: [
-    string[] | undefined,
-    string,
-    string
-  ][] = [
-    [data.environment, 'Environment', 'Entorno'],
-    [data.utility, 'Available utilities', 'Servicios disponibles'],
-    [data.terrain, 'Terrain characteristics', 'Características del terreno'],
-    [data.accessibility, 'Accessibility', 'Accesibilidad'],
-    [data.legal_status, 'Recorded legal status', 'Condición legal registrada']
+  const sections: {
+    values: string[] | undefined
+    en: string
+    es: string
+  }[] = [
+    {
+      values: data.terrain,
+      en: 'Recorded terrain characteristics',
+      es: 'Características registradas del terreno'
+    },
+    {
+      values: data.utility,
+      en: 'Recorded utilities and infrastructure',
+      es: 'Servicios e infraestructura registrados'
+    },
+    {
+      values: data.environment,
+      en: 'Environmental and surrounding characteristics',
+      es: 'Características del entorno'
+    },
+    {
+      values: data.accessibility,
+      en: 'Property access',
+      es: 'Acceso a la propiedad'
+    },
+    {
+      values: data.legal_status,
+      en: 'Recorded legal status',
+      es: 'Condición legal registrada'
+    }
   ]
 
-  for (const [values, english, spanishLabel] of sections) {
-    const items = (values ?? [])
-      .map(value => value.trim())
-      .filter(Boolean)
-
-    if (items.length) {
-      sentences.push(
-        `${spanish ? spanishLabel : english}: ${items.join(', ')}.`
+  for (const section of sections) {
+    const values = [
+      ...new Set(
+        (section.values ?? [])
+          .map(value => value.trim())
+          .filter(Boolean)
       )
-    }
+    ]
+
+    if (!values.length) continue
+
+    paragraphs.push(
+      `${spanish ? section.es : section.en}: ${join(values)}.`
+    )
   }
 
-  if (price && data.transaction_type === 'sale') {
-    sentences.push(
+  // DISTANCE TO PAVED ROAD
+
+  const roadDistance = factText(
+    'distance_to_paved_road'
+  )
+
+  if (roadDistance !== null) {
+    paragraphs.push(
+      spanish
+        ? `Distancia registrada a una vía pavimentada: ${roadDistance}.`
+        : `Recorded distance to a paved road: ${roadDistance}.`
+    )
+  }
+
+    // ADVERTISER-REPORTED CHARACTERISTICS
+
+  const reportedCharacteristics = [
+    ...new Set(
+      (data.source_reported_characteristics ?? [])
+        .map(value => value.trim())
+        .filter(Boolean)
+    )
+  ]
+
+  if (reportedCharacteristics.length) {
+    paragraphs.push(
+      spanish
+        ? `Características adicionales informadas por el anunciante: ${join(reportedCharacteristics)}.`
+        : `Additional characteristics reported by the advertiser: ${join(reportedCharacteristics)}.`
+    )
+  }
+
+  // ORIGINAL ASKING PRICE
+
+  if (
+    price &&
+    data.transaction_type === 'sale'
+  ) {
+    paragraphs.push(
       spanish
         ? `El precio de venta anunciado es de ${price}.`
         : `The advertised asking price is ${price}.`
     )
   }
 
-  if (price && data.transaction_type === 'rent') {
-    sentences.push(
+  if (
+    price &&
+    data.transaction_type === 'rent'
+  ) {
+    paragraphs.push(
       spanish
         ? `El alquiler mensual anunciado es de ${price}.`
         : `The advertised monthly rent is ${price}.`
     )
   }
 
-  return sentences.join(' ')
+  return paragraphs.join('\n\n')
 }
