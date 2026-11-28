@@ -81,6 +81,7 @@ async function ingest(result, dependencies = {}) {
   const { openInventories } = require('./cycle-inventories.cjs')
   const inventory = openInventories(result.inventoryDirectory || result.runDir, result.cycleId || path.basename(result.runDir))
   const bounded = result.boundedSaleLimit || 0
+  if (!['sale', 'rent'].includes(result.transaction)) throw new Error('A valid transaction scope is required')
   if (bounded && (result.transaction !== 'sale' || !Number.isSafeInteger(bounded) || bounded < 1)) throw new Error('Invalid bounded Sale ingestion scope')
   if (bounded && inventory.entries('properties').filter(([, value]) => value.bounded_sale_reserved === true).length > bounded) throw new Error('Bounded Sale reservation limit exceeded')
   const { createClient, ingestObservation } = require('../encuentra24-canonical-ingestion-adapter.cjs')
@@ -94,11 +95,19 @@ async function ingest(result, dependencies = {}) {
     if (dependencies.control?.stopped() || dependencies.control?.expired()) break
     if (dependencies.allowedIds && !dependencies.allowedIds.has(String(id))) continue
     dependencies.control?.reportProgress?.('canonical_ingestion', inventory)
-    if (bounded && (stored.bounded_sale_reserved !== true || stored.transaction_type !== 'sale')) continue
+    if (bounded && stored.bounded_sale_reserved !== true) continue
     if (stored.normalization_status !== 'complete' || !stored.normalized_observation) continue
     let property = stored
     const normalized = property.normalized_observation
-    if (bounded && normalized.transaction_type !== 'sale') continue
+    const storedTransaction = String(stored.transaction_type || '').trim()
+    const normalizedTransaction = String(normalized.transaction_type || '').trim()
+    // A valid property from the other selected scope belongs to its own pass.
+    if (['sale', 'rent'].includes(storedTransaction) && storedTransaction !== result.transaction && normalizedTransaction === storedTransaction) continue
+    if (storedTransaction !== result.transaction || normalizedTransaction !== result.transaction || String(normalized.source_listing_id || '') !== String(id)) {
+      inventory.record('properties', id, { canonical_status: 'skipped', canonical_error: 'transaction_or_source_identity_mismatch', canonical_terminal: false })
+      outcomes.push({ source_listing_id: id, canonical_status: 'skipped', error: 'transaction_or_source_identity_mismatch' })
+      continue
+    }
     const agency = property.agency_id ? inventory.get('agencies', property.agency_id) : null
     if (!agency || agency.whatsapp_status !== 'acquired' || !/^\+[1-9][0-9]{7,14}$/.test(String(agency.whatsapp || ''))) {
       inventory.record('properties', id, { canonical_status: 'skipped', canonical_error: agency?.skip_reason || 'agency_whatsapp_unavailable', canonical_terminal: false })
@@ -114,7 +123,9 @@ async function ingest(result, dependencies = {}) {
         const admission = await submit(client, normalized, { runId, startedAt })
         const label = String(admission?.admission || admission?.outcome || '').toUpperCase()
         const status = /REVIEW|HELD/.test(label) ? 'review_required' : /REJECT/.test(label) ? 'rejected' : ['ACCEPTED', 'SUCCEEDED'].includes(label) || admission?.admission === 'ALLOW' ? 'admitted' : 'unrecognized'
-        property = inventory.record('properties', id, { canonical_status: status, canonical_result: admission, canonical_terminal: status !== 'unrecognized', canonical_error: '' })
+        const factOutcome = String(admission?.source_fact_result?.outcome || '').toLowerCase()
+        const factState = ['review_required', 'held', 'conflict'].includes(factOutcome) ? 'review_required' : ['succeeded', 'accepted', 'noop'].includes(factOutcome) ? 'complete' : factOutcome ? 'unrecognized' : ''
+        property = inventory.record('properties', id, { canonical_status: status, canonical_result: admission, canonical_terminal: status !== 'unrecognized', canonical_error: '', ...(factState ? { characteristic_admission_status: factState, characteristic_admission_result: admission.source_fact_result } : {}), ...(admission?.characteristic_recovery_required ? { characteristic_recovery_status: 'review_required', characteristic_recovery_reason: 'immutable_legacy_evidence', characteristic_recovery_candidate: admission.characteristic_recovery_candidate || null } : {}) })
       } catch (error) {
         inventory.record('properties', id, { canonical_status: 'failed', canonical_error: error.message, canonical_terminal: false })
         outcomes.push({ source_listing_id: id, canonical_status: 'failed', error: error.message }); continue

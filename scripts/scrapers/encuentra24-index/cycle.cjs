@@ -36,6 +36,14 @@ async function executeCycle(cycle, { run, ingest, configs, limit = 0, resumeDire
     if (interrupted || control.expired()) break
     const runDirectory = resumeDirectories[transaction] || path.join(cycle.inventoryDirectory, transaction)
     try {
+      // Resume previously captured, normalized work before acquisition can use
+      // the shared deadline. The per-property inventory remains authoritative.
+      fs.mkdirSync(runDirectory, { recursive: true, mode: 0o700 })
+      const pending = await ingest({ runDir: runDirectory, inventoryDirectory: cycle.inventoryDirectory, cycleId: cycle.cycleId, transaction, boundedSaleLimit: limit || 0, canonicalRunId: cycle.cycleId, canonicalStartedAt: cycle.startedAt }, { control })
+      if (interrupted || control.expired()) {
+        results[transaction] = { complete: false, status: interrupted ? 'INTERRUPTED' : 'INCOMPLETE', reason: interrupted ? 'stopped' : 'runtime_cap', inventory_complete: false, outcomes: pending.outcomes }
+        break
+      }
       const acquisition = await run(configs[transaction], { limit, resumeDir: runDirectory, cycle, control })
       if (interrupted || acquisition.status === 'INTERRUPTED') {
         results[transaction] = { complete: false, status: 'INTERRUPTED', reason: 'stopped', inventory_complete: false }
@@ -43,7 +51,7 @@ async function executeCycle(cycle, { run, ingest, configs, limit = 0, resumeDire
       }
       const processed = await ingest({ ...acquisition, transaction, boundedSaleLimit: limit || 0, canonicalRunId: cycle.cycleId, canonicalStartedAt: cycle.startedAt }, { control })
       const finished = acquisition.complete === true && !interrupted && !control.expired()
-      results[transaction] = { complete: finished, status: interrupted ? 'INTERRUPTED' : finished ? 'COMPLETE' : 'INCOMPLETE', inventory_complete: finished, reason: interrupted ? 'stopped' : control.expired() ? 'runtime_cap' : acquisition.reason || '', outcomes: processed.outcomes }
+      results[transaction] = { complete: finished, status: interrupted ? 'INTERRUPTED' : finished ? 'COMPLETE' : 'INCOMPLETE', inventory_complete: finished, reason: interrupted ? 'stopped' : control.expired() ? 'runtime_cap' : acquisition.reason || '', outcomes: [...pending.outcomes, ...processed.outcomes] }
     } catch (error) {
       results[transaction] = { complete: false, status: 'FAILED', inventory_complete: false, reason: 'failed', error: error.message }
     }

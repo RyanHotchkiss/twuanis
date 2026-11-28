@@ -119,6 +119,56 @@ async function resolveOntology(client, row, { allowPartialDistrict = false } = {
   return { province, canton, district, propertyType }
 }
 
+// Promote only exact numeric values tied to the same retained index ad and
+// field. Explicit bounds remain ranges; age is not a construction year and
+// categories without verified ontology identity remain unresolved evidence.
+function sourceCharacteristicFacts(row) {
+  let ad
+  try { ad = JSON.parse(row.raw_index_ad || '{}') } catch { return {} }
+  if (String(ad.id || '') !== String(row.source_listing_id || '')) return {}
+  const facts = {}
+  for (const [dimension, field, rawField] of [['bedrooms','rooms','raw_bedrooms'],['bathrooms','bathrooms','raw_bathrooms'],['parking','parking','raw_parking'],['year_built','yearBuilt','raw_year_built']]) {
+    const original = String(ad[field] ?? '').trim()
+    const captured = String(row[rawField] ?? '').trim()
+    if (!original || original !== captured) continue
+    const observedYear = new Date(row.observed_at).getUTCFullYear()
+    const valid = n => Number.isFinite(n) && n >= 0 && (dimension !== 'bathrooms' || n > 0) && (dimension === 'bathrooms' || Number.isSafeInteger(n)) && (dimension !== 'year_built' || (Number.isFinite(observedYear) && n >= 1800 && n <= observedYear))
+    if (/^\d+(?:\.\d+)?$/.test(original)) {
+      const n = Number(original)
+      if (valid(n)) facts[dimension] = { kind: 'exact', value: String(n) }
+      continue
+    }
+    const range = /^(\d+(?:\.\d+)?)\s*(?:-|–|—|to|a)\s*(\d+(?:\.\d+)?)$/i.exec(original)
+    if (range) {
+      const lower = Number(range[1]), upper = Number(range[2])
+      if (valid(lower) && valid(upper) && lower <= upper) facts[dimension] = { kind: 'range', lower: String(lower), upper: String(upper), lower_inclusive: true, upper_inclusive: true }
+      continue
+    }
+    const open = /^(\d+(?:\.\d+)?)\s*\+$/.exec(original)
+    if (open && valid(Number(open[1]))) facts[dimension] = { kind: 'range', lower: String(Number(open[1])), upper: null, lower_inclusive: true, upper_inclusive: false }
+  }
+  return facts
+}
+
+async function sourceCharacteristicCategories(client, row, establishedFacts = {}) {
+  let ad
+  try { ad = JSON.parse(row.raw_index_ad || '{}') } catch { return {} }
+  if (String(ad.id || '') !== String(row.source_listing_id || '')) return {}
+  const categories = {}
+  for (const [dimension, field, rawField] of [['bedrooms','rooms','raw_bedrooms'],['bathrooms','bathrooms','raw_bathrooms'],['parking','parking','raw_parking'],['year_built','yearBuilt','raw_year_built']]) {
+    if (establishedFacts[dimension]) continue
+    const label = String(ad[field] ?? '').trim()
+    if (!label || label !== String(row[rawField] ?? '').trim()) continue
+    // Numeric values and ambiguous free text are never interpreted as ontology labels.
+    if (/^\d+(?:\.\d+)?$/.test(label) || label.length > 80 || /[,()]/.test(label)) continue
+    const encoded = encodeURIComponent(label)
+    const rows = await client.select('ontology_terms', `select=id,term_type,term_name,term_name_en,term_name_es&term_type=eq.${dimension}&or=(term_name.eq.${encoded},term_name_en.eq.${encoded},term_name_es.eq.${encoded})`)
+    const exact = rows.filter(term => term.term_type === dimension && [term.term_name,term.term_name_en,term.term_name_es].some(value => typeof value === 'string' && value.trim() === label))
+    if (exact.length === 1 && /^[1-9]\d*$/.test(String(exact[0].id))) categories[dimension] = { kind: 'category', term: String(exact[0].id) }
+  }
+  return categories
+}
+
 async function ingestObservation(client, row, { runId, startedAt }) {
   if (!/^[0-9a-f-]{36}$/i.test(runId)) throw new Error('A UUID ENCUENTRA24_RUN_ID is required')
   const transaction = String(row.transaction_type || '')
@@ -166,7 +216,21 @@ async function ingestObservation(client, row, { runId, startedAt }) {
   const review = { status: 'unresolved', canonical_authority: false, values: {
     advertiser_contacts: { agency_whatsapp: agencyWhatsapp, agent_whatsapp: agentWhatsapp, agency_profile_id: String(row.agency_profile_id || ''), agent_id: String(row.agent_id || '') }
   } }
-  const evidence = await client.rpc('retain_csv_source_evidence', { p_raw: raw, p_review: review })
+  // Existing observations are immutable. Only retry the exact legacy payload
+  // on the database's specific immutable-evidence conflict, so old runs stay
+  // replayable without changing or inventing their observation identity.
+  const extendedRaw = { ...raw }
+  for (const field of ['raw_bedrooms', 'raw_bathrooms', 'raw_parking', 'raw_year_built', 'raw_index_ad']) {
+    if (row[field] !== undefined && row[field] !== null && row[field] !== '') extendedRaw[field] = String(row[field])
+  }
+  let evidence
+  let legacyEvidence = false
+  try { evidence = await client.rpc('retain_csv_source_evidence', { p_raw: extendedRaw, p_review: review }) }
+  catch (error) {
+    if (!String(error.message || '').includes('immutable source observation evidence conflict')) throw error
+    evidence = await client.rpc('retain_csv_source_evidence', { p_raw: raw, p_review: review })
+    legacyEvidence = true
+  }
   const measurements = {}
   if (propertyArea) measurements.property_area = { value: propertyArea }
   if (construction) measurements.construction_area = { value: construction }
@@ -182,16 +246,47 @@ async function ingestObservation(client, row, { runId, startedAt }) {
   }
   const title = generateListingTitle(generated)
   const description = generateListingDescription(generated)
+  const exactFacts = legacyEvidence ? {} : sourceCharacteristicFacts(row)
+  const categoryFacts = legacyEvidence ? {} : await sourceCharacteristicCategories(client, row, exactFacts)
   const input = {
     transaction,
     geography: { province: String(ontology.province.official_code), canton: String(ontology.canton.official_code), district: ontology.district ? String(ontology.district.official_code) : null },
-    semantics: { property_type: [String(ontology.propertyType.id)] }, facts: {}, measurements,
+    semantics: { property_type: [String(ontology.propertyType.id)] }, facts: { ...exactFacts, ...categoryFacts }, measurements,
     money: { amount: positive(row[moneyField], moneyField), currency: String(row.currency) },
     content: { ...(title ? { title } : {}), ...(description ? { description } : {}), whatsapp: raw.whatsapp }
   }
-  return client.rpc('ingest_canonical_source_observation_in_run', {
+  const result = await client.rpc('ingest_canonical_source_observation_in_run', {
     p_evidence: evidence, p_input: input, p_run: runId, p_started_at: iso(startedAt)
   })
+  // Older immutable payloads cannot be extended by replay. Surface the need
+  // for governed recovery instead of silently dropping characteristic evidence.
+  if (legacyEvidence) {
+    // Supplemental journal data cannot establish database provenance on its
+    // own. Keep a traceable review candidate, never canonical source facts.
+    const recoveryCandidate = {
+      source_name: raw.source_name, source_listing_id: raw.source_listing_id,
+      source_observation_id: raw.observation_id, observed_at: raw.observed_at,
+      retained_evidence_id: evidence, listing_id: result?.listing_id || null,
+      transaction_type: transaction, source_fields: Object.fromEntries(
+        ['raw_bedrooms', 'raw_bathrooms', 'raw_parking', 'raw_year_built'].filter(field => extendedRaw[field] !== undefined).map(field => [field, extendedRaw[field]])
+      ),
+      raw_index_ad_sha256: extendedRaw.raw_index_ad ? crypto.createHash('sha256').update(extendedRaw.raw_index_ad).digest('hex') : null,
+      authority: 'unverified_local_journal', review_required: true
+    }
+    return { ...result, characteristic_recovery_required: true, characteristic_recovery_candidate: recoveryCandidate }
+  }
+  const facts = input.facts
+  const admission = String(result?.admission || result?.outcome || '').toUpperCase()
+  if (!result?.listing_id || !['ALLOW', 'ACCEPTED', 'SUCCEEDED'].includes(admission) || !Object.keys(facts).length) return result
+  // Only the service-only source-fact RPC may fill existing listings. It
+  // independently verifies the accepted source observation and field values.
+  const rows = await client.select('listings', `select=id,canonical_revision,source_name,source_listing_id,transaction_type,listing_status&id=eq.${encodeURIComponent(result.listing_id)}&limit=2`)
+  if (rows.length !== 1 || rows[0].source_name !== 'encuentra24' || String(rows[0].source_listing_id) !== String(row.source_listing_id) || rows[0].transaction_type !== transaction || rows[0].listing_status !== 'active' || !/^[1-9]\d*$/.test(String(rows[0].canonical_revision))) throw new Error('Accepted listing identity or revision unavailable for source facts')
+  const revision = String(rows[0].canonical_revision)
+  const hex = crypto.createHash('sha256').update(JSON.stringify(['encuentra24-source-facts-v1', evidence, revision, facts])).digest('hex').slice(0,32)
+  const request = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`
+  const sourceFacts = await client.rpc('admit_encuentra24_source_facts', { p_listing: result.listing_id, p_evidence: evidence, p_expected: revision, p_request: request, p_facts: facts })
+  return { ...result, source_fact_result: sourceFacts }
 }
 
 async function completeScopedSourceRun(client, { sourceName, transaction, runId, startedAt, completion, observedIds }) {
@@ -205,4 +300,4 @@ async function recordRemovedListingCandidates(client, { transaction, runId, star
   return client.rpc('record_encuentra24_removed_listing_candidates', { p_transaction: transaction, p_run: runId, p_started_at: iso(startedAt), p_completion: completion, p_observed_ids: observedIds })
 }
 
-module.exports = { createClient, resolveOntology, ingestObservation, completeScopedSourceRun, recordRemovedListingCandidates, authorizedDistrictAbsence, sourcePropertyType }
+module.exports = { createClient, resolveOntology, ingestObservation, completeScopedSourceRun, recordRemovedListingCandidates, authorizedDistrictAbsence, sourcePropertyType, sourceCharacteristicFacts, sourceCharacteristicCategories }
