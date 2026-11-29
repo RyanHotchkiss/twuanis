@@ -21,8 +21,11 @@ function Evidence({r,language}:{r:Extract<PositionDTO,{state:'ok'}>;language:'en
  {[[l.subject,`${f(r.subjectPricePerM2)} ${unit}`],[l.median,`${f(r.distribution.median)} ${unit}`],[l.percentile,f(r.percentile)],[l.n,`${r.n} · ${l.complete}`],[l.difference,`${f(r.difference,true)} ${unit} (${f(r.percentDifference,true)}%)`]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
  </dl><p>{l.denominator}</p>
  <div className={local.position} aria-label={es?'Posición percentil de la propiedad':'Property percentile position'}>
-  <div className={local.track}><span style={{left:`${r.percentile}%`}}/></div>
-  <div className={local.ends}><span>0</span><strong>{es?'Percentil':'Percentile'} {f(r.percentile)}</strong><span>100</span></div>
+  <div className={local.track}>
+   {[10,25,50,75,90].map(p=><span key={p} className={local.referenceMarker} style={{left:`${p}%`}} aria-label={`P${p}`}><span className={local.referenceLabel}>P{p}</span></span>)}
+   <span className={local.subjectMarker} style={{left:`${r.percentile}%`}} aria-label={`${es?'Propiedad':'Subject property'} · ${es?'Percentil':'Percentile'} ${f(r.percentile)}`}/>
+  </div>
+  <div className={local.ends}><span>0</span><strong>{es?'Propiedad':'Subject property'} · {es?'Percentil':'Percentile'} {f(r.percentile)}</strong><span>100</span></div>
  </div>
  <p>{l.below}: {r.below} · {l.equal}: {r.equal} · {l.above}: {r.above}</p>
  <p>{l.interval}: {positionIntervals[r.interval]}</p>

@@ -16,9 +16,9 @@ function project(result:Result):Result {
  marketPopulation:result.marketPopulation,askingPricePopulation:result.askingPricePopulation,
  exclusions:{missingAmount:result.exclusions.missingAmount,invalidAmount:result.exclusions.invalidAmount,unsupportedCurrency:result.exclusions.unsupportedCurrency},
  currency:'CRC',unit:result.unit,analyticalDate:result.analyticalDate,fx:result.fx?{baseCurrency:'USD',quoteCurrency:'CRC',rate:result.fx.rate,rateType:'reference_sale',source:'BCCR',analyticalDate:result.fx.analyticalDate,effectiveDate:result.fx.effectiveDate,resolutionMode:result.fx.resolutionMode}:null,
- methodology:'linear_interpolation_n_minus_1_p',statistics:{minimum:s.minimum,p10:s.p10,p25:s.p25,median:s.median,average:s.average,p75:s.p75,p90:s.p90,maximum:s.maximum,iqr:s.iqr},completeness:{complete:true,snapshotGuaranteed:false}}
+ ...(result.subjectAnalyticalPrice!=null?{subjectAnalyticalPrice:result.subjectAnalyticalPrice}:{}),methodology:'linear_interpolation_n_minus_1_p',statistics:{minimum:s.minimum,p10:s.p10,p25:s.p25,median:s.median,average:s.average,p75:s.p75,p90:s.p90,maximum:s.maximum,iqr:s.iqr},completeness:{complete:true,snapshotGuaranteed:false}}
 }
-export async function executeAskingPrice(input:unknown):Promise<Response>{
+export async function executeAskingPrice(input:unknown,subjectListingId?:string):Promise<Response>{
  await authorizePreviouslyPublicCapability('cap-market-asking-price-distribution')
 
  try{
@@ -39,9 +39,13 @@ export async function executeAskingPrice(input:unknown):Promise<Response>{
    fx=r
   }
   const values=monetary.map(m=>normalizeAmountToCrc({amount:m.amount,currency:m.currency,usdToCrcRate:fx?.rate??1}))
+  // The subject is taken only from this market's eligibility-filtered monetary rows.
+  const subjectRow=subjectListingId?rows.find(row=>row.id===subjectListingId):undefined
+  const subjectMoney=subjectRow?resolveListingOriginalMonetaryValue(subjectRow):null
+  const subjectAnalyticalPrice=subjectMoney?normalizeAmountToCrc({amount:subjectMoney.amount,currency:subjectMoney.currency,usdToCrcRate:fx?.rate??1}):null
   if(values.some(v=>!Number.isFinite(v)||v<=0))throw Error('Invalid normalization')
   const distribution=buildNumericalDistribution(values)
   if(distribution.sampleSize!==values.length||Object.values(distribution).some(v=>v!==null&&!Number.isFinite(v)))throw Error('Invalid aggregate')
-  return {ok:true,result:project({schemaVersion:1,engine:ENGINE,question:q,questionIdentity:JSON.stringify(q),labels,outcome:!ids.length?'empty_market':!values.length?'no_eligible_prices':'complete',marketPopulation:ids.length,askingPricePopulation:values.length,exclusions,currency:'CRC',unit:q.transaction==='sale'?'total_asking_price':'monthly_asking_price',analyticalDate,fx,methodology:'linear_interpolation_n_minus_1_p',statistics:distribution,completeness:{complete:true,snapshotGuaranteed:false}})}
+  return {ok:true,result:project({schemaVersion:1,engine:ENGINE,question:q,questionIdentity:JSON.stringify(q),labels,outcome:!ids.length?'empty_market':!values.length?'no_eligible_prices':'complete',marketPopulation:ids.length,askingPricePopulation:values.length,exclusions,currency:'CRC',unit:q.transaction==='sale'?'total_asking_price':'monthly_asking_price',analyticalDate,fx,subjectAnalyticalPrice,methodology:'linear_interpolation_n_minus_1_p',statistics:distribution,completeness:{complete:true,snapshotGuaranteed:false}})}
  }catch(e){return {ok:false,code:e instanceof InvalidQuestion?'invalid_question':'execution_failed'}}
 }

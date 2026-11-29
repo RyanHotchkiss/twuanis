@@ -53,8 +53,6 @@ export default function ListingIntelligencePanel({context,language}:{context:Con
   finally{if(current.current===selectedKey)setBusy(b=>({...b,[lens]:false}))}
  }
  async function paid(order:string,account:string){const original=pending.current;if(!original||original.key!==current.current)return false;if(!await verifyListingPurchase(order,original.request,account))return false;const lens=await intent.current.consume(original.key,account,()=>verifyListingPurchase(order,original.request,account));if(!lens||pending.current!==original||current.current!==original.key)return false;pending.current=null;setCheckout(null);await run(lens,original.request);return true}
- const d=context.kind==='draft'?context.draft:null
- const proposed=d?(context.transaction==='sale'?Number(d.priceMillions)*1000000:Number(d.monthly_price)):null
  return <section className={styles.panel} aria-label={es?'Inteligencia de la propiedad':'Property intelligence'}>
  <h2>{es?'Inteligencia de la propiedad':'Property intelligence'}</h2>
  <p>{es?'Cada algoritmo analiza una pregunta fija: distrito, tipo de propiedad y transacción. Ejecutar es opcional; publicar sigue siendo gratis.':'Each algorithm analyzes a fixed district, property type and transaction question. Execution is optional; publishing remains free.'}</p>
@@ -93,7 +91,6 @@ export default function ListingIntelligencePanel({context,language}:{context:Con
   {(reply.result.kind==='matching'||reply.result.kind==='frequency')&&<><CanonicalMarketIdentity committed={{filters:reply.question.filters,labels:reply.result.labels}} engine={reply.result.kind==='frequency'?'configuration':'matching'} options={reply.result.options} language={language}/>{reply.question.unsupported.length>0&&<p>{es?'Evidencia exacta/de intervalo no incluida en esta pregunta categórica':'Exact/range evidence not included in this categorical question'}: {reply.question.unsupported.join(' · ')}</p>}</>}
   {reply.result.kind==='asking'&&(reply.result.value.ok?<>
    <AskingPriceResult result={reply.result.value.result} lang={language}/>
-   <PriceMarker value={d?proposed:reply.question.amount} currency={d?String(d.currency??'CRC'):reply.question.currency??''} result={reply.result.value.result} language={language} draft={Boolean(d)}/>
   </>:<p role="status">{es?'Resultado no definido para esta pregunta.':'No defined result for this question.'}</p>)}
   {reply.result.kind==='matching'&&<PropertyMatchingResult committed={{filters:reply.question.filters,labels:reply.result.labels,result:reply.result.value}} heading={heading} id={`lpi-${l.id}`} language={language} options={reply.result.options}/>}
   {reply.result.kind==='frequency'&&<ConfigurationFrequencyResult committed={{filters:reply.question.filters,labels:reply.result.labels,result:reply.result.value}} heading={heading} id={`lpi-${l.id}`} language={language} options={reply.result.options}/>}
@@ -106,12 +103,4 @@ export default function ListingIntelligencePanel({context,language}:{context:Con
  {reply?.state==='error'&&<p role="alert">{es?'No se pudo completar. Vuelva a ejecutar explícitamente.':'Unable to complete. Run again explicitly.'}</p>}
  <AlgorithmRunButton className={styles.run} type="button" disabled={busy[l.id]} onClick={()=>void run(l.id)}>{busy[l.id]?(es?'Ejecutando…':'Running…'):(es?'Ejecutar algoritmo':'Run Algorithm')}</AlgorithmRunButton>
  </section>})}{checkout&&<ListingCheckoutOverlay selection={checkout.selection} lens={checkout.lens} onSelection={checkout.updateSelection} onClose={()=>setCheckout(null)} onAccount={account=>intent.current.bind(account)} onPaid={paid}/>}</section>
-}
-function PriceMarker({value,currency,result,language,draft}:{value:number|null;currency:string;result:import('@/lib/asking-price-contract').Result;language:Lang;draft:boolean}){
- const amount=value&&Number.isFinite(value)&&value>0?(currency==='CRC'?value:currency==='USD'&&result.fx?value*result.fx.rate:null):null
- const min=result.statistics.minimum,max=result.statistics.maximum
- if(amount===null||min===null||max===null)return <p>{language==='es'?'Marcador no disponible en el contexto monetario ejecutado.':'Marker unavailable in the executed monetary context.'}</p>
- // Pure presentation of the proposed amount, not an inferred percentile/density.
- const left=max===min?50:Math.min(100,Math.max(0,100*(amount-min)/(max-min)))
- return <div><p>{draft?(language==='es'?'Precio propuesto':'Proposed asking price'):(language==='es'?'Precio de oferta de la propiedad':'Property asking price')}: CRC {new Intl.NumberFormat(language==='es'?'es-CR':'en-US').format(amount)}{amount<min||amount>max?(language==='es'?' · Fuera del rango observado':' · Outside observed range'):''}</p><div className={styles.track}><i style={{left:`${left}%`}}/></div><p>{language==='es'?'Marcador de importe; no es un percentil. Cambiar solo el precio no recalcula el mercado.':'Amount marker, not a percentile. Price-only changes do not recalculate the market.'}</p></div>
 }
