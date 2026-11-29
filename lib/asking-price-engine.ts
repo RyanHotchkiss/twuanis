@@ -30,7 +30,7 @@ export async function executePublicListingAskingSummary(input:unknown,subjectLis
  const r=response.result
  const subject=r.subjectAnalyticalPrice
  if(subject==null||r.statistics.minimum==null||r.statistics.median==null||r.statistics.maximum==null)return {state:'unavailable' as const}
- return {state:'ok' as const,population:r.askingPricePopulation,minimum:r.statistics.minimum,median:r.statistics.median,maximum:r.statistics.maximum,subject,analyticalDate:r.analyticalDate,labels:r.labels,question:r.question}
+ return {state:'ok' as const,population:r.askingPricePopulation,minimum:r.statistics.minimum,median:r.statistics.median,maximum:r.statistics.maximum,subject,analyticalDate:r.analyticalDate,labels:r.labels,question:r.question,result:r}
 }
 async function calculateAskingPrice(input:unknown,subjectListingId?:string):Promise<Response>{
  try{

@@ -1,3 +1,4 @@
+import PublicListingMarketWorkspaceServer from '@/app/components/property-detail/PublicListingMarketWorkspaceServer'
 import PublicListingMarketSummary from '@/app/components/property-detail/PublicListingMarketSummary'
 import {publishedListingSnapshot} from '@/lib/lpi-published-snapshot'
 import ListingIntelligencePanel from '@/app/components/ListingIntelligencePanel'
@@ -293,6 +294,7 @@ return (
 
       </div>
 
+<PublicListingMarketWorkspaceServer listingId={listing.id} transaction="rent" actualTransaction={data.transaction_type} evidence={canonicalEvidence} language="es" />
 <ListingIntelligencePanel context={{kind:"published",id:listing.id,snapshot:publishedListingSnapshot(data),transaction:"rent"}} language="es" />
 
     </main>
