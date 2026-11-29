@@ -181,14 +181,15 @@ if (prior?.whatsapp_status !== 'acquired' && acquisitionAttempts >= 3) {
         contact.status === 'acquired' && Boolean(contact.number)
     })
   }
-  return inventory.record('agencies', profileId, { profile_id: profileId, profile_url: profileUrl, name: data.agency_name || prior?.name || '', logo_url: data.agency_logo_url || prior?.logo_url || '', reported_active_listing_count: data.reported_active_listing_count ?? prior?.reported_active_listing_count ?? null, whatsapp: agencyContact.number, whatsapp_status: agencyContact.status, agent_id: agentId || prior?.agent_id || '', agent_section_present: data.agent_section_present, agent_acquisition_status: !data.agent_section_present ? 'section_absent' : agent?.whatsapp_status === 'acquisition_failed' || (!data.agent_name && !data.agent_photo_url) ? 'acquisition_failed' : 'acquired', profile_acquisition_status: shouldStop() ? 'incomplete' : 'complete' })
+  return inventory.record('agencies', profileId, { profile_id: profileId, profile_url: profileUrl, name: data.agency_name || prior?.name || '', logo_url: data.agency_logo_url || prior?.logo_url || '', reported_active_listing_count: data.reported_active_listing_count ?? prior?.reported_active_listing_count ?? null, whatsapp: agencyContact.number, whatsapp_status: agencyContact.status, agent_inventory_key: agentId || prior?.agent_inventory_key || prior?.agent_id || '', agent_id: /^\d+$/.test(agentId) ? agentId : '', agent_section_present: data.agent_section_present, agent_acquisition_status: !data.agent_section_present ? 'section_absent' : agent?.whatsapp_status === 'acquisition_failed' || (!data.agent_name && !data.agent_photo_url) ? 'acquisition_failed' : 'acquired', profile_acquisition_status: shouldStop() ? 'incomplete' : 'complete' })
 }
 
 async function acquirePropertyAgent(page, inventory, propertyId, shouldStop = () => false) {
   if (shouldStop()) return null
   const property = inventory.get('properties', propertyId)
-  if (!property?.agent_id) return null
-  const agent = inventory.get('agents', property.agent_id)
+  const agentKey = property?.agent_inventory_key || property?.agent_id || ''
+  if (!agentKey) return null
+  const agent = inventory.get('agents', agentKey)
   if (
   !agent ||
   agent.contact_acquisition_complete ||
@@ -205,9 +206,9 @@ const href = await agentLink.count()
 const sectionAgentId = `agency-section:${property.agency_id}`
 
 if (linkedAgentId) {
-  if (linkedAgentId !== property.agent_id) return agent
+  if (linkedAgentId !== agentKey) return agent
 } else {
-  if (property.agent_id !== sectionAgentId) return agent
+  if (agentKey !== sectionAgentId) return agent
   if (agent.agency_id !== property.agency_id) return agent
 
   const normalizeName = value =>
@@ -224,7 +225,7 @@ if (linkedAgentId) {
   )) return agent
 }
   const contact = await profileContact(page, section, shouldStop)
-    const updated = inventory.record('agents', property.agent_id, {
+    const updated = inventory.record('agents', agentKey, {
     whatsapp: contact.number || agent.whatsapp || '',
     whatsapp_status: contact.status,
     whatsapp_acquisition_attempts:
@@ -275,6 +276,11 @@ async function acquireProperty(page, inventory, listing) {
   }))
   const mapped = mapIndexRow(ad || { id: listing.id }, { transaction: listing.transaction }, listing.url)
   const schemas = legacy.extractJsonLd($)
+  const advertiserEvidence = require('./advertiser-evidence.cjs').advertiserFromJsonLd(schemas)
+  mapped.advertiser_name = advertiserEvidence.advertiser_name
+  mapped.advertiser_type = advertiserEvidence.advertiser_type
+  mapped.raw_advertiser_name_candidates = JSON.stringify(advertiserEvidence.advertiser_name_candidates)
+  mapped.raw_advertiser_profile_links = JSON.stringify((observation.advertiser_profiles || []).map(({ url }) => ({ url })))
   const schema = schemas.find(value => value && (value.name || value.description)) || {}
   const offer = Array.isArray(schema.offers) ? (schema.offers[0] || {}) : (schema.offers || {})
   const resolvePrice = listing.transaction === 'rent' ? legacy.resolveRentPriceIdentity : legacy.resolveSalePriceIdentity
@@ -293,11 +299,14 @@ async function acquireProperty(page, inventory, listing) {
   Object.assign(mapped, { title: mapped.title || observation.title, description: mapped.description || schema.description || '', province: geography.province || mapped.province, canton: geography.canton || mapped.canton, district: geography.district || mapped.district, raw_breadcrumbs: geography.raw_breadcrumbs || mapped.raw_breadcrumbs, images: photos.join('|'), raw_insight_attributes: JSON.stringify(insight), raw_detail_attributes: JSON.stringify(details), raw_jsonld: JSON.stringify(schemas) })
   Object.assign(mapped, require('./ingestion.cjs').priceEvidence(mapped))
   const agent = observation.assigned_agent
+  if (agent?.name) mapped.listing_agent_name = agent.name
+  if (agent) mapped.raw_property_agent_evidence = JSON.stringify({ section: 'Agente asignado', name: agent.name || '', profile_url: agent.profile_url || '', photo_url: agent.photo_url || '' })
+  if (agent?.photo_url) mapped.listing_agent_photo_url = agent.photo_url
   if (agent?.id) {
     const priorAgent = inventory.get('agents', agent.id) || {}
     inventory.record('agents', agent.id, { name: agent.name || priorAgent.name || '', profile_url: agent.profile_url, photo_url: agent.photo_url || priorAgent.photo_url || '', agency_id: listing.agency_id || priorAgent.agency_id || '', property_ids: [...new Set([...(priorAgent.property_ids || []), listing.id])], acquisition_status: priorAgent.acquisition_status || 'pending_profile' })
   }
-  return inventory.record('properties', listing.id, { observation, raw_observation: mapped, extraction_status: 'detail_captured', advertiser_profiles: observation.advertiser_profiles, agency_id: listing.agency_id || '', agency_whatsapp: listing.agency_whatsapp || '', agency_logo_url: listing.agency_logo_url || '', agent_id: agent?.id || '' })
+  return inventory.record('properties', listing.id, { observation, raw_observation: mapped, extraction_status: 'detail_captured', advertiser_profiles: observation.advertiser_profiles, agency_id: listing.agency_id || '', agency_whatsapp: listing.agency_whatsapp || '', agency_logo_url: listing.agency_logo_url || '', agent_inventory_key: agent?.id || '', agent_id: agent?.id || '' })
 }
 
 async function discoverAdvertiserPage(page, inventory, advertiserId, profileUrl) {

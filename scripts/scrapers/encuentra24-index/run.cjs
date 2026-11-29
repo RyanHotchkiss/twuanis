@@ -273,7 +273,13 @@ async function run(config, { limit = 0, resumeDir = '', cycle = null, control = 
               advertiser = await acquireAdvertiser(sourcePage, inventory, observation.advertiser_profile_url, shouldStop)
             }
             if (advertiser?.profile_acquisition_status === 'complete' && !advertiser.whatsapp) advertiser = inventory.record('agencies', advertiserId, { profile_acquisition_status: 'skipped_no_agency_whatsapp', skip_reason: advertiser.whatsapp_status === 'acquisition_failed' ? 'agency_whatsapp_acquisition_failed' : 'agency_whatsapp_unavailable' })
-            observation.agency_name = advertiser.name || ''
+            // A profile name is usable only when the property links to it.
+            const profileEvidence = require('./advertiser-evidence.cjs').attachLinkedProfileEvidence(detail.raw_observation, detail.observation, observation.advertiser_profile_url, advertiser.name)
+            observation.advertiser_name = profileEvidence?.advertiser_name || detail.raw_observation?.advertiser_name || ''
+            if (profileEvidence && !profileEvidence.advertiser_name) observation.advertiser_name = ''
+            observation.advertiser_type = detail.raw_observation?.advertiser_type || 'unknown'
+            observation.agency_name = detail.raw_observation?.agency_name || ''
+            if (profileEvidence) inventory.record('properties', id, { raw_observation: profileEvidence })
             observation.agency_profile_id = advertiser.profile_id || ''
             observation.agency_logo_url = advertiser.logo_url || ''
             observation.agency_whatsapp = advertiser.whatsapp || ''
@@ -287,9 +293,10 @@ async function run(config, { limit = 0, resumeDir = '', cycle = null, control = 
             }
             observation.reported_active_listing_count = advertiser.reported_active_listing_count ?? ''
             const seenAgentName = String(detail.observation?.assigned_agent?.name || '').trim()
-            const profileAgent = advertiser.agent_id ? inventory.get('agents', advertiser.agent_id) : null
-            if (!inventory.get('properties', id)?.agent_id && seenAgentName && profileAgent?.name && seenAgentName.toLocaleLowerCase() === profileAgent.name.trim().toLocaleLowerCase()) inventory.record('properties', id, { agent_id: advertiser.agent_id })
-            const propertyAgentId = inventory.get('properties', id)?.agent_id || ''
+            const profileAgentKey = advertiser.agent_inventory_key || advertiser.agent_id || ''
+            const profileAgent = profileAgentKey ? inventory.get('agents', profileAgentKey) : null
+            if (!(inventory.get('properties', id)?.agent_inventory_key || inventory.get('properties', id)?.agent_id) && seenAgentName && profileAgent?.name && seenAgentName.toLocaleLowerCase() === profileAgent.name.trim().toLocaleLowerCase()) inventory.record('properties', id, { agent_inventory_key: profileAgentKey, agent_id: /^\d+$/.test(profileAgentKey) ? profileAgentKey : '' })
+            const propertyAgentId = inventory.get('properties', id)?.agent_inventory_key || inventory.get('properties', id)?.agent_id || ''
             if (propertyAgentId && inventory.get('agents', propertyAgentId)?.contact_acquisition_complete) reused.agents.add(propertyAgentId)
             if (
                 propertyAgentId &&
@@ -302,7 +309,8 @@ async function run(config, { limit = 0, resumeDir = '', cycle = null, control = 
             }
             const agent = propertyAgentId ? inventory.get('agents', propertyAgentId) : null
             observation.agent_name = agent?.name || ''
-            observation.agent_id = propertyAgentId
+            observation.agent_inventory_key = propertyAgentId
+            observation.agent_id = /^\d+$/.test(propertyAgentId) ? propertyAgentId : ''
             observation.agent_photo_url = agent?.photo_url || ''
             observation.agent_whatsapp = agent?.whatsapp || ''
             if (advertiser.inventory_complete !== true) {
@@ -361,9 +369,11 @@ async function run(config, { limit = 0, resumeDir = '', cycle = null, control = 
                 if (Date.now() >= deadline) break
                 try {
                   const propertyDetail = await acquireProperty(sourcePage, inventory, { id: propertyId, url: property.source_url, transaction: property.transaction_type, agency_id: advertiserId, agency_whatsapp: advertiser.whatsapp, agency_logo_url: advertiser.logo_url })
+                  const linkedProfile = require('./advertiser-evidence.cjs').attachLinkedProfileEvidence(propertyDetail.raw_observation, propertyDetail.observation, observation.advertiser_profile_url, advertiser.name)
+                  if (linkedProfile) inventory.record('properties', propertyId, { raw_observation: linkedProfile })
                   const detailAgentName = String(propertyDetail.observation?.assigned_agent?.name || '').trim()
-                  if (!inventory.get('properties', propertyId)?.agent_id && detailAgentName && profileAgent?.name && detailAgentName.toLocaleLowerCase() === profileAgent.name.trim().toLocaleLowerCase()) inventory.record('properties', propertyId, { agent_id: advertiser.agent_id })
-                  const propertyAgent = inventory.get('properties', propertyId)?.agent_id
+                  if (!(inventory.get('properties', propertyId)?.agent_inventory_key || inventory.get('properties', propertyId)?.agent_id) && detailAgentName && profileAgent?.name && detailAgentName.toLocaleLowerCase() === profileAgent.name.trim().toLocaleLowerCase()) inventory.record('properties', propertyId, { agent_inventory_key: profileAgentKey, agent_id: /^\d+$/.test(profileAgentKey) ? profileAgentKey : '' })
+                  const propertyAgent = inventory.get('properties', propertyId)?.agent_inventory_key || inventory.get('properties', propertyId)?.agent_id
                   if (
                       propertyAgent &&
                       !inventory.get('agents', propertyAgent)?.contact_acquisition_complete &&

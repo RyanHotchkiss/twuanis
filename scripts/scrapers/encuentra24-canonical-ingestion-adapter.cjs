@@ -194,14 +194,15 @@ async function ingestObservation(client, row, { runId, startedAt }) {
   const agentWhatsapp = String(row.agent_whatsapp || '').trim()
   // Agent contact is used only for an explicitly associated agent; the
   // advertiser's contact remains available independently as source evidence.
-  const contact = (row.agent_id && agentWhatsapp) || (row.agency_profile_id && agencyWhatsapp) || ''
+  const agentInventoryKey = String(row.agent_inventory_key || row.agent_id || '')
+  const contact = (agentInventoryKey && agentWhatsapp) || (row.agency_profile_id && agencyWhatsapp) || ''
   if (contact && !/^\+[1-9][0-9]{7,14}$/.test(contact)) throw new Error('Invalid advertiser WhatsApp number')
   const raw = {
     source_name: 'encuentra24', source_listing_id: String(row.source_listing_id),
     observation_id: String(row.observation_id || crypto.randomUUID()), observed_at: observedAt,
     source_url: String(row.source_url), title: String(row.title || ''), description: String(row.description || ''),
     images: String(row.images || ''), whatsapp: contact,
-    whatsapp_evidence_origin: contact ? (contact === agentWhatsapp && row.agent_id ? 'encuentra24_assigned_agent_profile' : 'encuentra24_agency_profile') : '', raw_property_area: propertyArea,
+    whatsapp_evidence_origin: contact ? (contact === agentWhatsapp && agentInventoryKey ? 'encuentra24_assigned_agent_profile' : 'encuentra24_agency_profile') : '', raw_property_area: propertyArea,
     raw_construction_area: construction, transaction, transaction_type: transaction,
     [moneyField]: String(row[moneyField] || ''), currency: String(row.currency || ''),
     raw_jsonld: String(row.raw_jsonld || ''), raw_price_evidence: String(row.raw_price_evidence || ''),
@@ -219,8 +220,13 @@ async function ingestObservation(client, row, { runId, startedAt }) {
   // Existing observations are immutable. Only retry the exact legacy payload
   // on the database's specific immutable-evidence conflict, so old runs stay
   // replayable without changing or inventing their observation identity.
+  const legacyRaw = { ...raw }
+  if (agentInventoryKey && !row.agent_id) legacyRaw.agent_id = agentInventoryKey
+  const legacyReview = { status: 'unresolved', canonical_authority: false, values: {
+    advertiser_contacts: { agency_whatsapp: agencyWhatsapp, agent_whatsapp: agentWhatsapp, agency_profile_id: String(row.agency_profile_id || ''), agent_id: agentInventoryKey }
+  } }
   const extendedRaw = { ...raw }
-  for (const field of ['raw_bedrooms', 'raw_bathrooms', 'raw_parking', 'raw_year_built', 'raw_index_ad']) {
+  for (const field of ['raw_bedrooms', 'raw_bathrooms', 'raw_parking', 'raw_year_built', 'raw_index_ad', 'advertiser_name', 'advertiser_type', 'raw_advertiser_name_candidates', 'raw_property_agent_evidence', 'agent_inventory_key', 'raw_advertiser_profile_links', 'raw_advertiser_profile_name', 'raw_advertiser_profile_url']) {
     if (row[field] !== undefined && row[field] !== null && row[field] !== '') extendedRaw[field] = String(row[field])
   }
   let evidence
@@ -228,7 +234,7 @@ async function ingestObservation(client, row, { runId, startedAt }) {
   try { evidence = await client.rpc('retain_csv_source_evidence', { p_raw: extendedRaw, p_review: review }) }
   catch (error) {
     if (!String(error.message || '').includes('immutable source observation evidence conflict')) throw error
-    evidence = await client.rpc('retain_csv_source_evidence', { p_raw: raw, p_review: review })
+    evidence = await client.rpc('retain_csv_source_evidence', { p_raw: legacyRaw, p_review: legacyReview })
     legacyEvidence = true
   }
   const measurements = {}
@@ -258,6 +264,43 @@ async function ingestObservation(client, row, { runId, startedAt }) {
   const result = await client.rpc('ingest_canonical_source_observation_in_run', {
     p_evidence: evidence, p_input: input, p_run: runId, p_started_at: iso(startedAt)
   })
+  if (result && typeof result === 'object' && !Array.isArray(result)) result.retained_evidence_id = evidence
+  // The database rechecks accepted observation, retained evidence, source
+  // identity, ownership and revision; caller-provided names have no authority.
+  // Attribution failure never changes the canonical ingestion outcome.
+  const attributionAdmission = String(result?.admission || result?.outcome || '').toUpperCase()
+  if (result?.listing_id && String(result?.outcome || '').toLowerCase() === 'conflict') {
+    try {
+      const matches = await client.select('listings', `select=id,canonical_revision,source_name,source_listing_id&id=eq.${encodeURIComponent(result.listing_id)}&limit=2`)
+      if (matches.length !== 1 || matches[0].source_name !== raw.source_name || String(matches[0].source_listing_id) !== raw.source_listing_id || !/^[1-9]\d*$/.test(String(matches[0].canonical_revision))) throw new Error('Conflict listing identity or revision unavailable')
+      result.advertiser_conflict_result = await client.rpc('record_source_advertiser_conflict', { p_listing: result.listing_id, p_evidence: evidence, p_expected: String(matches[0].canonical_revision) })
+    } catch (error) {
+      result.advertiser_conflict_result = { status: 'failed', error: String(error.message || error) }
+    }
+  }
+  if (result?.listing_id && ['ALLOW', 'ACCEPTED', 'SUCCEEDED'].includes(attributionAdmission)) {
+    try {
+      const matches = await client.select('listings', `select=id,canonical_revision,source_name,source_listing_id&id=eq.${encodeURIComponent(result.listing_id)}&limit=2`)
+      if (matches.length !== 1 || matches[0].source_name !== raw.source_name || String(matches[0].source_listing_id) !== raw.source_listing_id || !/^[1-9]\d*$/.test(String(matches[0].canonical_revision))) throw new Error('Attribution listing identity or revision unavailable')
+      try {
+        result.advertiser_attribution_result = await client.rpc('apply_source_advertiser_name', { p_listing: result.listing_id, p_evidence: evidence, p_expected: String(matches[0].canonical_revision) })
+      } catch (error) {
+        result.advertiser_attribution_result = { status: 'failed', error: String(error.message || error) }
+      }
+      try {
+        result.listing_agent_attribution_result = await client.rpc('apply_source_listing_agent', { p_listing: result.listing_id, p_evidence: evidence, p_expected: String(matches[0].canonical_revision) })
+      } catch (error) {
+        result.listing_agent_attribution_result = { status: 'failed', error: String(error.message || error) }
+      }
+      try {
+        result.agency_attribution_result = await client.rpc('review_source_agency_attribution', { p_listing: result.listing_id, p_evidence: evidence, p_expected: String(matches[0].canonical_revision) })
+      } catch (error) {
+        result.agency_attribution_result = { status: 'failed', error: String(error.message || error) }
+      }
+    } catch (error) {
+      result.advertiser_attribution_result = { status: 'failed', error: String(error.message || error) }
+    }
+  }
   // Older immutable payloads cannot be extended by replay. Surface the need
   // for governed recovery instead of silently dropping characteristic evidence.
   if (legacyEvidence) {

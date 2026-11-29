@@ -29,6 +29,7 @@ async function request(base,key,pathname,options={}){
  return text?JSON.parse(text):[]
 }
 async function projectAttribution(rows,sourceName,providedEnv){
+ if(sourceName==='encuentra24')throw Error('ENCUENTRA24_REQUIRES_ACCEPTED_EVIDENCE_ATTRIBUTION')
  const env=providedEnv||await environment()
  if(!Array.isArray(rows))throw Error('EXTRACTION_ARRAY_REQUIRED')
  const base=env.NEXT_PUBLIC_SUPABASE_URL,key=env.SUPABASE_SERVICE_ROLE_KEY

@@ -56,8 +56,9 @@ function normalizeInventoryProperty(inventory, propertyId, directory) {
   const property = inventory.get('properties', propertyId)
   if (!property?.raw_observation) return { status: 'not_captured' }
   const agency = property.agency_id ? inventory.get('agencies', property.agency_id) : null
-  const agent = property.agent_id ? inventory.get('agents', property.agent_id) : null
-  const raw = { ...property.raw_observation, agency_profile_id: property.agency_id || '', agency_name: agency?.name || '', agency_logo_url: agency?.logo_url || property.agency_logo_url || '', agency_whatsapp: agency?.whatsapp || property.agency_whatsapp || '', agent_id: property.agent_id || '', agent_name: agent?.name || '', agent_photo_url: agent?.photo_url || '', listing_agent_name: agent?.name || '', listing_agent_photo_url: agent?.photo_url || '', agent_whatsapp: agent?.whatsapp || '' }
+  const agentKey = property.agent_inventory_key || property.agent_id || ''
+  const agent = agentKey ? inventory.get('agents', agentKey) : null
+  const raw = { ...property.raw_observation, agency_profile_id: property.agency_id || property.raw_observation.agency_profile_id || '', agency_name: property.raw_observation.agency_name || '', agency_logo_url: agency?.logo_url || property.agency_logo_url || property.raw_observation.agency_logo_url || '', agency_whatsapp: agency?.whatsapp || property.agency_whatsapp || '', agent_inventory_key: agentKey, agent_id: /^\d+$/.test(String(property.agent_id || '')) ? String(property.agent_id) : '', agent_name: property.raw_observation.agent_name || property.raw_observation.listing_agent_name || agent?.name || '', agent_photo_url: property.raw_observation.agent_photo_url || property.raw_observation.listing_agent_photo_url || agent?.photo_url || '', listing_agent_name: property.raw_observation.listing_agent_name || agent?.name || '', listing_agent_photo_url: property.raw_observation.listing_agent_photo_url || agent?.photo_url || '', agent_whatsapp: agent?.whatsapp || '' }
   const fingerprint = crypto.createHash('sha256').update(JSON.stringify({ raw, priceEvidenceVersion: 1 })).digest('hex')
   if (property.normalization_status === 'complete' && property.normalization_fingerprint === fingerprint) return { status: 'complete', normalized: property.normalized_observation }
   try {
@@ -85,10 +86,8 @@ async function ingest(result, dependencies = {}) {
   if (bounded && (result.transaction !== 'sale' || !Number.isSafeInteger(bounded) || bounded < 1)) throw new Error('Invalid bounded Sale ingestion scope')
   if (bounded && inventory.entries('properties').filter(([, value]) => value.bounded_sale_reserved === true).length > bounded) throw new Error('Bounded Sale reservation limit exceeded')
   const { createClient, ingestObservation } = require('../encuentra24-canonical-ingestion-adapter.cjs')
-  const { projectAttribution } = require('../refresh-wasi-listing-attribution.js')
   const client = dependencies.client || createClient(), outcomes = []
   const submit = dependencies.ingestObservation || ingestObservation
-  const project = dependencies.projectAttribution || projectAttribution
   const progressTimer = dependencies.control?.reportProgress ? setInterval(() => dependencies.control.reportProgress('canonical_ingestion', inventory), 15000) : null
   try {
   for (const [id, stored] of inventory.entries('properties')) {
@@ -140,10 +139,47 @@ async function ingest(result, dependencies = {}) {
         property = inventory.record('properties', id, { publication_status: rows[0].listing_status === 'active' ? 'published' : 'not_published', publication_listing_status: rows[0].listing_status, publication_error: '' })
       } catch (error) { property = inventory.record('properties', id, { publication_status: 'unknown', publication_error: error.message }) }
       if (!(dependencies.control?.stopped() || dependencies.control?.expired()) && !['updated', 'no_source_attribution'].includes(property.attribution_status)) {
-        try {
-          const projected = await project([{ source_name: 'encuentra24', source_listing_id: String(id), agency: { name: normalized.agency_name, logo_url: normalized.agency_logo_url }, listing_agent: { name: normalized.listing_agent_name || normalized.agent_name, photo_url: normalized.listing_agent_photo_url || normalized.agent_photo_url } }], 'encuentra24')
-          property = inventory.record('properties', id, { attribution_status: projected.failed.length ? 'failed' : projected.unmatched.length ? 'unmatched' : projected.matched ? 'updated' : 'no_source_attribution', attribution_result: projected })
-        } catch (error) { property = inventory.record('properties', id, { attribution_status: 'failed', attribution_error: error.message }) }
+        const canonical = { ...(property.canonical_result || {}) }
+        const attributionFields = [
+          ['advertiser_attribution_result', 'apply_source_advertiser_name'],
+          ['listing_agent_attribution_result', 'apply_source_listing_agent'],
+          ['agency_attribution_result', 'review_source_agency_attribution']
+        ]
+        if (canonical.retained_evidence_id && attributionFields.some(([field]) => !canonical[field] || canonical[field].status === 'failed')) {
+          try {
+            const matches = await client.select('listings', `select=id,canonical_revision,source_name,source_listing_id&id=eq.${encodeURIComponent(canonical.listing_id)}&limit=2`)
+            if (matches.length !== 1 || matches[0].source_name !== 'encuentra24' || String(matches[0].source_listing_id) !== String(id) || !/^[1-9]\d*$/.test(String(matches[0].canonical_revision))) throw new Error('Attribution listing identity or revision unavailable')
+            for (const [field, rpc] of attributionFields) {
+              if (dependencies.control?.stopped() || dependencies.control?.expired()) break
+              if (canonical[field] && canonical[field].status !== 'failed') continue
+              try { canonical[field] = await client.rpc(rpc, { p_listing: canonical.listing_id, p_evidence: canonical.retained_evidence_id, p_expected: String(matches[0].canonical_revision) }) }
+              catch (error) { canonical[field] = { status: 'failed', error: String(error.message || error) } }
+            }
+          } catch (error) {
+            for (const [field] of attributionFields) if (!canonical[field] || canonical[field].status === 'failed') canonical[field] = { status: 'failed', error: String(error.message || error) }
+          }
+          property = inventory.record('properties', id, { canonical_result: canonical })
+        }
+        const nameResult = canonical.advertiser_attribution_result
+        const agentResult = canonical.listing_agent_attribution_result
+        const agencyResult = canonical.agency_attribution_result
+        const pending = []
+        if ((normalized.agency_name || normalized.agency_logo_url) && (!agencyResult || agencyResult.status === 'no_agency_evidence')) pending.push('agency_evidence_review')
+        if ((normalized.listing_agent_name || normalized.listing_agent_photo_url) && (!agentResult || ['no_agent_evidence','no_agent_name'].includes(agentResult.status))) pending.push('agent_evidence_review')
+        if (normalized.listing_agent_photo_url) {
+          try {
+            const sourceAgent = JSON.parse(normalized.raw_property_agent_evidence || '{}')
+            if (sourceAgent.photo_url !== normalized.listing_agent_photo_url) pending.push('agent_photo_evidence_review')
+          } catch { pending.push('agent_photo_evidence_review') }
+        }
+        let status
+        if ([nameResult?.status,agentResult?.status,agencyResult?.status].includes('review_required')) status = 'review_required'
+        else if ([nameResult?.status,agentResult?.status,agencyResult?.status].includes('failed')) status = 'failed'
+        else if (!canonical.retained_evidence_id || !nameResult || !agentResult || !agencyResult) status = 'pending_evidence'
+        else if (pending.length) status = 'pending_evidence_review'
+        else if ([nameResult?.status,agentResult?.status,agencyResult?.status].includes('updated')) status = 'updated'
+        else status = 'no_source_attribution'
+        property = inventory.record('properties', id, { attribution_status: status, attribution_result: { advertiser: nameResult || null, listing_agent: agentResult || null, agency: agencyResult || null, pending } })
       }
     }
     outcomes.push({ source_listing_id: id, canonical_status: property.canonical_status, admission: property.canonical_result, publication_status: property.publication_status || 'not_published', attribution_status: property.attribution_status || 'not_admitted' })

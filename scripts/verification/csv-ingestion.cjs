@@ -65,6 +65,7 @@ let geographyFailure = false
 const engine = load(
   'lib/csv-source-ingestion.ts',
   {
+    '@/app/utils/listing-utils': require(path.join(root, 'app/utils/listing-content-generator.cjs')),
     '@/lib/geography/resolve-listing-geography': {
       resolveListingGeography:
         async ({ province, canton, district }) => {
@@ -782,6 +783,42 @@ async function expectBlocked(
 
   canonicalFailure = false
 
+  /* Accepted Encuentra24 evidence must use the governed operations and never
+   * call the legacy direct listing writer. Other source paths remain intact. */
+  const originalFrom = admin.from, originalRpc = admin.rpc
+  let directWrites = 0
+  admin.from = table => {
+    assert.equal(table, 'listings')
+    return {
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({data:{id:'listing',canonical_revision:2,source_name:'encuentra24',source_listing_id:'source'}}) }) }),
+      update: () => { directWrites++; throw Error('direct attribution write forbidden') }
+    }
+  }
+  admin.rpc = async (name,args) => {
+    if (name === 'apply_source_advertiser_name' || name === 'apply_source_listing_agent' || name === 'review_source_agency_attribution') {
+      calls.push({name,args}); return {data:{status:name==='review_source_agency_attribution'?'review_required':'unchanged'}}
+    }
+    return originalRpc(name,args)
+  }
+  calls.length=0
+  const attributionRaw={...baseRaw('House'),agency_name:'Agency candidate',listing_agent_name:'Explicit agent'}
+  const governed=await engine.ingestCsvObservation(admin,row(attributionRaw))
+  ok(governed.success===true,'accepted Encuentra24 observation remains accepted')
+  ok(directWrites===0,'Encuentra24 attribution does not use direct listing update')
+  ok(calls.some(call=>call.name==='apply_source_advertiser_name')&&calls.some(call=>call.name==='apply_source_listing_agent'),'accepted evidence invokes both governed attribution operations')
+  ok(governed.attributionWarning?.includes('Agency attribution retained pending review.'),'ungoverned agency candidate remains pending')
+  calls.length=0
+  admin.rpc=async(name,args)=>{
+    if(name==='ingest_canonical_source_observation'){calls.push({name,args});return {data:{listing_id:'listing',outcome:'conflict'}}}
+    if(name==='record_source_advertiser_conflict'){calls.push({name,args});return {data:{status:'review_required'}}}
+    return originalRpc(name,args)
+  }
+  const conflicted=await engine.ingestCsvObservation(admin,row(attributionRaw))
+  ok(conflicted.success===false&&conflicted.outcome==='conflict','source conflict remains unaccepted')
+  ok(conflicted.advertiserConflict?.status==='review_required'&&calls.some(call=>call.name==='record_source_advertiser_conflict'),'source conflict records an attribution review')
+  ok(directWrites===0&&!calls.some(call=>call.name==='apply_source_advertiser_name'||call.name==='apply_source_listing_agent'),'conflicting evidence cannot invoke accepted attribution writes')
+  admin.from=originalFrom;admin.rpc=originalRpc
+
   /*
    * ROUTE AUTHORIZATION / REQUEST BOUNDS
    */
@@ -827,7 +864,7 @@ async function expectBlocked(
         }
       },
 
-      '@supabase/supabase-js': {
+      '@/lib/staging-supabase-client': {
         createClient:
           () => customer
       },

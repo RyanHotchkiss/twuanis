@@ -565,29 +565,6 @@ const spanishLabels = new Map<string, string>()
     const listingId =
       applied.data.listing_id
 
-    /*
-     * Optional presentation attribution is retained in the immutable raw
-     * observation first. It is only projected onto the listing returned by
-     * the canonical authority, and only when that listing still has the
-     * exact source identity that produced the observed image URL.
-     */
-    const attribution = observedAttribution(raw)
-    let attributionWarning: string | undefined
-    if (Object.keys(attribution).length > 0) {
-      const projection = await admin
-        .from('listings')
-        .update(attribution)
-        .eq('id', listingId)
-        .eq('listing_origin', 'imported')
-        .eq('source_name', raw.source_name)
-        .eq('source_listing_id', raw.source_listing_id)
-        .select('id')
-        .maybeSingle()
-      if (projection.error || !projection.data) {
-        attributionWarning = projection.error?.message || 'Source attribution was retained but could not be projected.'
-      }
-    }
-
     const outcome =
       typeof applied.data.outcome === 'string'
         ? applied.data.outcome
@@ -601,14 +578,78 @@ const spanishLabels = new Map<string, string>()
         outcome
       )
     ) {
+      let advertiserConflict: unknown
+      if (raw.source_name === 'encuentra24' && outcome === 'conflict') {
+        try {
+          const listing = await admin.from('listings').select('id,canonical_revision,source_name,source_listing_id').eq('id', listingId).maybeSingle()
+          if (listing.error || !listing.data || listing.data.source_name !== raw.source_name || listing.data.source_listing_id !== raw.source_listing_id || !/^[1-9]\d*$/.test(String(listing.data.canonical_revision))) throw Error('Conflict listing identity or revision unavailable.')
+          const recorded = await admin.rpc('record_source_advertiser_conflict', { p_listing: listingId, p_evidence: evidenceId, p_expected: listing.data.canonical_revision })
+          advertiserConflict = recorded.error ? { status: 'failed', error: recorded.error.message } : recorded.data
+        } catch (error) { advertiserConflict = { status: 'failed', error: error instanceof Error ? error.message : 'Conflict record unavailable.' } }
+      }
       return {
         success: false,
         evidenceId,
         listingId,
         outcome,
         result: applied.data,
+        ...(advertiserConflict ? {advertiserConflict} : {}),
         error:
           `Source observation ${outcome}; evidence retained.`
+      }
+    }
+
+    /*
+     * Optional presentation attribution is retained in the immutable raw
+     * observation first. It is only projected onto the listing returned by
+     * the canonical authority, and only when that listing still has the
+     * exact source identity that produced the observed image URL.
+     */
+    const attribution = observedAttribution(raw)
+    let attributionWarning: string | undefined
+    // The database derives the advertiser name from the retained evidence;
+    // this caller supplies identity and revision only.
+    if (raw.source_name === 'encuentra24') {
+      try {
+      const listing = await admin.from('listings').select('id,canonical_revision,source_name,source_listing_id').eq('id', listingId).maybeSingle()
+      if (listing.error || !listing.data || listing.data.source_name !== raw.source_name || listing.data.source_listing_id !== raw.source_listing_id || !/^[1-9]\d*$/.test(String(listing.data.canonical_revision))) {
+        attributionWarning = 'Advertiser attribution identity or revision unavailable.'
+      } else {
+        const acceptedName = await admin.rpc('apply_source_advertiser_name', { p_listing: listingId, p_evidence: evidenceId, p_expected: listing.data.canonical_revision })
+        if (acceptedName.error) attributionWarning = acceptedName.error.message
+        else if (acceptedName.data?.status === 'review_required') attributionWarning = 'Advertiser identity conflict retained for review.'
+        try {
+          const agent = await admin.rpc('apply_source_listing_agent', { p_listing: listingId, p_evidence: evidenceId, p_expected: listing.data.canonical_revision })
+          if (agent.error) attributionWarning = [attributionWarning, agent.error.message].filter(Boolean).join(' ')
+          else if (agent.data?.status === 'review_required') attributionWarning = [attributionWarning, 'Agent attribution conflict retained for review.'].filter(Boolean).join(' ')
+          else if ((attribution.listing_agent_name || attribution.listing_agent_photo_url) && ['no_agent_evidence','no_agent_name'].includes(agent.data?.status)) attributionWarning = [attributionWarning, 'Agent evidence retained pending review.'].filter(Boolean).join(' ')
+        } catch (error) {
+          attributionWarning = [attributionWarning, error instanceof Error ? error.message : 'Agent attribution unavailable.'].filter(Boolean).join(' ')
+        }
+        try {
+          const agency = await admin.rpc('review_source_agency_attribution', { p_listing: listingId, p_evidence: evidenceId, p_expected: listing.data.canonical_revision })
+          if (agency.error) attributionWarning = [attributionWarning, agency.error.message].filter(Boolean).join(' ')
+          else if (agency.data?.status === 'review_required' || ((attribution.agency_name || attribution.agency_logo_url) && agency.data?.status === 'no_agency_evidence')) attributionWarning = [attributionWarning, 'Agency attribution retained pending review.'].filter(Boolean).join(' ')
+        } catch (error) {
+          attributionWarning = [attributionWarning, error instanceof Error ? error.message : 'Agency attribution unavailable.'].filter(Boolean).join(' ')
+        }
+      }
+      } catch (error) {
+        attributionWarning = error instanceof Error ? error.message : 'Advertiser attribution unavailable.'
+      }
+    }
+    if (raw.source_name !== 'encuentra24' && Object.keys(attribution).length > 0) {
+      const projection = await admin
+        .from('listings')
+        .update(attribution)
+        .eq('id', listingId)
+        .eq('listing_origin', 'imported')
+        .eq('source_name', raw.source_name)
+        .eq('source_listing_id', raw.source_listing_id)
+        .select('id')
+        .maybeSingle()
+      if (projection.error || !projection.data) {
+        attributionWarning = [attributionWarning, projection.error?.message || 'Source attribution was retained but could not be projected.'].filter(Boolean).join(' ')
       }
     }
 
