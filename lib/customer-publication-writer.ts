@@ -17,6 +17,7 @@ export async function executeCustomerPublication(
   })
   if (error) throw new Error(error.message)
   if (!data || data.listing_id !== listingId) throw new Error('Canonical publication returned an invalid result.')
+  if(data.admission==='PRICE_REVIEW_REQUIRED' && typeof data.price_review_id==='string') { try {const {deliverPriceReviewNotification}=await import('@/lib/price-review-notifications');await deliverPriceReviewNotification(data.price_review_id)} catch {console.warn('price_review_notification_unavailable')} }
   invalidatePublicListingRepresentations(listingId)
   return data
 }

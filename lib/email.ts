@@ -117,10 +117,27 @@ export async function sendOwnerWebhookAcceptanceTest():Promise<string>{
  if(error||!data?.id)throw Error('PROVIDER_NOT_CONFIRMED');return data.id
 }
 
+const listingReviewOwnerRecipient='ryanjonhotchkiss@gmail.com'
+
 export async function sendListingDuplicateNotification(caseId:string):Promise<string>{
  if(!/^[0-9a-f-]{36}$/i.test(caseId))throw Error('Invalid case')
  const from=process.env.EMAIL_FROM;if(!from)throw Error('Email unavailable')
  const link=new URL('/admin',process.env.TWUANIS_APP_ORIGIN||'https://twuanis.com');link.searchParams.set('workspace','duplicates');link.searchParams.set('case',caseId)
- const {data,error}=await getResendClient().emails.send({from,to:'ryanjonhotchkiss@gmail.com',subject:'Twuanis: Listing requires duplicate review',text:'A submitted listing requires review. Open the authenticated Owner comparison:\n'+link.href},{idempotencyKey:'listing-duplicate-'+caseId})
+ const {data,error}=await getResendClient().emails.send({from,to:listingReviewOwnerRecipient,subject:'Twuanis: Listing requires duplicate review',text:'A submitted listing requires review. Open the authenticated Owner comparison:\n'+link.href},{idempotencyKey:'listing-duplicate-'+caseId})
  if(error||!data?.id)throw Error('Email delivery unconfirmed');return data.id
+}
+
+
+export async function sendPriceReviewNotification(input:{identity:string;sale:number;rent:number;listing?:{id:string;title:string;amount:string;currency:string}}):Promise<string|null>{
+ if(!/^[a-zA-Z0-9:_-]{1,160}$/.test(input.identity)||!Number.isSafeInteger(input.sale)||!Number.isSafeInteger(input.rent)||input.sale<0||input.rent<0)throw Error('Invalid price review notification')
+ const total=input.sale+input.rent
+ if(total===0)return null
+ if(input.listing&&(!/^[0-9a-f-]{36}$/i.test(input.listing.id)||input.listing.title.length>1000||input.listing.amount.length>100||!['USD','CRC'].includes(input.listing.currency)))throw Error('Invalid listing notification')
+ const from=process.env.EMAIL_FROM;if(!from)throw Error('Email unavailable')
+ const link=new URL('/admin',process.env.TWUANIS_APP_ORIGIN||'https://twuanis.com');link.searchParams.set('workspace','price-review')
+ const detail=input.listing?`\nListing: ${input.listing.title}\nID: ${input.listing.id}\nAsking price: ${input.listing.currency} ${input.listing.amount}\n`:''
+ const text=`Owner price approval is required.\nNew Sale listings: ${input.sale}\nNew Rent listings: ${input.rent}\nTotal newly pending listings: ${total}\n${detail}Review: ${link.href}`
+ const {data,error}=await getResendClient().emails.send({from,to:listingReviewOwnerRecipient,subject:'Twuanis: Owner price approval required',text},{idempotencyKey:'price-review-'+input.identity})
+ if(error||!data?.id)throw Error('Email delivery unconfirmed')
+ return data.id
 }

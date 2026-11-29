@@ -23,7 +23,7 @@ type AuthenticatedListingPublisherProps = {
 }
 
 type PublishResponse = {
-  admission?: DuplicateAdmission
+  admission?: DuplicateAdmission | 'PRICE_REVIEW_REQUIRED'
   prepared?: boolean
   success: boolean
   redirectTo?: string
@@ -39,7 +39,7 @@ export default function AuthenticatedListingPublisher({
   const router = useRouter()
   const [stage,setStage]=useState<'prepare'|'choice'|'publish'>('prepare')
   const language=typeof window!=='undefined'&&new URLSearchParams(window.location.search).get('lang')==='es'?'es':'en'
-  const [admission,setAdmission]=useState<DuplicateAdmission|null>(null)
+  const [admission,setAdmission]=useState<DuplicateAdmission|'PRICE_REVIEW_REQUIRED'|null>(null)
   const [attempt, setAttempt] = useState(0)
   const [draftId, setDraftId] = useState<string | null>(null)
 
@@ -254,7 +254,7 @@ export default function AuthenticatedListingPublisher({
     )
   }
 
-  if(admission)return <main style={page}><div style={card}><p role="status">{listingReviewMessage(admission,language)}</p><a href={language==='es'?'/es/market-hub?workspace=listings':'/en/market-hub?workspace=listings'}>{language==='es'?'Mis anuncios':'My Listings'}</a></div></main>
+  if(admission)return <main style={page}><div style={card}><p role="status">{admission==='PRICE_REVIEW_REQUIRED'?(language==='es'?'Tu anuncio fue recibido y está pendiente de revisión de precio.':'Your listing was received and is awaiting price review.'):listingReviewMessage(admission,language)}</p><a href={language==='es'?'/es/market-hub?workspace=listings':'/en/market-hub?workspace=listings'}>{language==='es'?'Mis anuncios':'My Listings'}</a></div></main>
   if (errorMessage) {
     return (
       <main style={page}>

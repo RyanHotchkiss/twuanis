@@ -266,6 +266,7 @@ export async function POST(
 
     if (listing.canonical_domain_version === 1) {
       const result = await executeCustomerPublication(authenticatedSupabase, listing.id, 'publish', requestBody)
+      if(result.admission==='PRICE_REVIEW_REQUIRED')return NextResponse.json({success:false,admission:result.admission,error:'Your listing was received and is awaiting price review.'})
       if(result.admission==='REVIEW_REQUIRED'||result.admission==='AUTOMATIC_REJECTION')return NextResponse.json({success:false,admission:result.admission,caseId:result.caseId,error:result.admission==='AUTOMATIC_REJECTION'?'This submission was not published because it matches an existing listing. You can view its status in My Listings.':'Your listing was received and is awaiting review. You can view its status in My Listings.'})
       return NextResponse.json({ success: true, listing: { id: listing.id }, canonicalResult: result })
     }

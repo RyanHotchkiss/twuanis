@@ -136,7 +136,8 @@ export async function completeTokenCreation(admin:SupabaseClient,customer:Supaba
   try {
     const published=await customer.rpc('publish_token_canonical_listing',{p_token:token})
     if(published.error||published.data?.listing_id!==listingId)throw Error(published.error?.message||'Publication result uncertain')
-    if(published.data.admission==='REVIEW_REQUIRED'||published.data.admission==='AUTOMATIC_REJECTION')return {success:true,listingId,admission:published.data.admission as 'REVIEW_REQUIRED'|'AUTOMATIC_REJECTION',caseId:published.data.caseId,mediaStatus:'complete' as const}
+    if(published.data.admission==='PRICE_REVIEW_REQUIRED'&&typeof published.data.price_review_id==='string'){try{const {deliverPriceReviewNotification}=await import('@/lib/price-review-notifications');await deliverPriceReviewNotification(published.data.price_review_id)}catch{console.warn('price_review_notification_unavailable')}}
+    if(published.data.admission==='REVIEW_REQUIRED'||published.data.admission==='AUTOMATIC_REJECTION'||published.data.admission==='PRICE_REVIEW_REQUIRED')return {success:true,listingId,admission:published.data.admission as 'REVIEW_REQUIRED'|'AUTOMATIC_REJECTION'|'PRICE_REVIEW_REQUIRED',caseId:published.data.caseId,mediaStatus:'complete' as const}
     invalidatePublicListingRepresentations(listingId)
     return {success:true,listingId,mediaStatus:'complete' as const,redirectTo:plan.transaction==='rent'?`/en/rent-lease/listing/${listingId}`:`/en/buy/listing/${listingId}`}
   } catch {

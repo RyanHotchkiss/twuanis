@@ -19,6 +19,7 @@ export async function POST(request: NextRequest) {
   const {data,error:writeError}=await customer.rpc('edit_customer_canonical_listing',{p_listing:body.listingId,p_expected:body.expectedRevision,p_request:body.requestId,p_domains:domains,p_content:content})
   if(writeError)throw new Error(writeError.message)
   if(data?.listing_id!==body.listingId)throw new Error('Edit result was not confirmed. Retry the same request.')
+  if(data.admission==='PRICE_REVIEW_REQUIRED'){invalidatePublicListingRepresentations(body.listingId);if(typeof data.price_review_id==='string'){try{const {deliverPriceReviewNotification}=await import('@/lib/price-review-notifications');await deliverPriceReviewNotification(data.price_review_id)}catch{console.warn('price_review_notification_unavailable')}}return NextResponse.json({success:false,admission:data.admission,error:'Your listing was updated and is awaiting price review.'},{status:409})}
   if(data.admission==='REVIEW_REQUIRED'||data.admission==='AUTOMATIC_REJECTION')return NextResponse.json({success:false,admission:data.admission,error:data.admission==='AUTOMATIC_REJECTION'?'This submission was not published because it matches an existing listing. You can view its status in My Listings.':'Your listing was received and is awaiting review. You can view its status in My Listings.'},{status:409})
   invalidatePublicListingRepresentations(body.listingId)
   return NextResponse.json({success:true,result:data})
