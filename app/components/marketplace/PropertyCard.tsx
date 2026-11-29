@@ -121,7 +121,7 @@ export default function PropertyCard({
       : null
 
   return (
-    <Link data-placement-kind={placementKind} prefetch={prefetchListing} onClick={()=>noteDiscovery('marketplace_search')}
+    <Link data-placement-kind={placementKind} prefetch={bank ? prefetchListing : false} onClick={()=>noteDiscovery('marketplace_search')}
       href={bank ? `${bankPath(language)}/${property.id}` : listingHref(property.id, transactionType === 'rent' ? 'rent' : 'sale', language)}
       style={{
         textDecoration: 'none',

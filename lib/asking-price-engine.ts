@@ -20,7 +20,19 @@ function project(result:Result):Result {
 }
 export async function executeAskingPrice(input:unknown,subjectListingId?:string):Promise<Response>{
  await authorizePreviouslyPublicCapability('cap-market-asking-price-distribution')
-
+ return calculateAskingPrice(input,subjectListingId)
+}
+// Server-only, purpose-limited projection for an individual published listing.
+export async function executePublicListingAskingSummary(input:unknown,subjectListingId:string){
+ const response=await calculateAskingPrice(input,subjectListingId)
+ if(!response.ok)return {state:'failed' as const}
+ if(response.result.outcome!=='complete'||response.result.subjectAnalyticalPrice==null)return {state:'unavailable' as const}
+ const r=response.result
+ const subject=r.subjectAnalyticalPrice
+ if(subject==null||r.statistics.minimum==null||r.statistics.median==null||r.statistics.maximum==null)return {state:'unavailable' as const}
+ return {state:'ok' as const,population:r.askingPricePopulation,minimum:r.statistics.minimum,median:r.statistics.median,maximum:r.statistics.maximum,subject,analyticalDate:r.analyticalDate,labels:r.labels,question:r.question}
+}
+async function calculateAskingPrice(input:unknown,subjectListingId?:string):Promise<Response>{
  try{
   const capability=authorizePublicExecution();if(!capability.allowed)throw Error()
   let q;try{q=validateQuestion(input)}catch{throw new InvalidQuestion()}

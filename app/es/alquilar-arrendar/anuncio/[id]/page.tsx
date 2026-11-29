@@ -1,3 +1,4 @@
+import PublicListingMarketSummary from '@/app/components/property-detail/PublicListingMarketSummary'
 import {publishedListingSnapshot} from '@/lib/lpi-published-snapshot'
 import ListingIntelligencePanel from '@/app/components/ListingIntelligencePanel'
 import PropertyDetailGallery from '@/app/components/property-detail/PropertyDetailGallery'
@@ -252,6 +253,7 @@ return (
             }}>
               {descriptionText(listing.description)}
             </p>
+            <PublicListingMarketSummary listingId={listing.id} transaction="rent" actualTransaction={data.transaction_type} evidence={canonicalEvidence} language="es" />
 
             <div style={{
             display: 'flex',
