@@ -24,7 +24,7 @@ async function reconcile(){
  // A bounded startup wait for Google's actual consented native cookies. No
  // synthetic native/session IDs, automatic renewal, or recurring capture job.
  let native=nativeContext(document.cookie)
- for(let i=0;!native&&i<10;i++){await new Promise(resolve=>setTimeout(resolve,100));if(state().epoch!==s.epoch||state().consent!=='granted')return'ACCOUNT_CHANGED';native=nativeContext(document.cookie)}
+ for(let i=0;!native&&i<50;i++){await new Promise(resolve=>setTimeout(resolve,100));if(state().epoch!==s.epoch||state().consent!=='granted')return'ACCOUNT_CHANGED';native=nativeContext(document.cookie)}
  if(!native)return'MISSING_NATIVE_CONTEXT'
  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))),x=>x.toString(16).padStart(2,'0')).join('')
  const tentative:Handle={...native,epoch:s.epoch,token,expiresAt:new Date().toISOString(),auth:s.auth,confirmed:false};if(!store(tentative))return'UNAVAILABLE'

@@ -8,22 +8,27 @@ import type {ObservationSignal,Projection,MeasuredResult} from './action-receipt
 export type {ObservationSignal,Projection} from './action-receipt'
 export type ProjectionSink=(event:Projection)=>Promise<void>
 export function eligible(signal:ObservationSignal|undefined):Eligibility|undefined{
- if(!signal||Object.keys(signal).filter(k=>k!=='journey').sort().join(',')!=='at,consent,environment,epoch,locale,page,request'||signal.consent!=='granted'||!['en','es'].includes(signal.locale)||!['isolated_test','production'].includes(signal.environment)||!Number.isFinite(signal.at)||[signal.epoch,signal.page,signal.request].some(x=>typeof x!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(x)))return
+ if(!signal||Object.keys(signal).filter(k=>k!=='journey'&&k!=='ga').sort().join(',')!=='at,consent,environment,epoch,locale,page,request'||signal.consent!=='granted'||!['en','es'].includes(signal.locale)||!['isolated_test','production'].includes(signal.environment)||!Number.isFinite(signal.at)||[signal.epoch,signal.page,signal.request].some(x=>typeof x!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(x)))return
  if(signal.environment==='isolated_test'&&process.env.TWUANIS_MEASUREMENT_LOCAL!=='1')return
  if(signal.environment==='production'&&(process.env.TWUANIS_MEASUREMENT_ENABLED!=='1'||process.env.TWUANIS_MEASUREMENT_PRIVACY_APPROVED!=='1'))return
  return {analyticsConsent:'granted',epoch:signal.epoch,observedAt:signal.at,locale:signal.locale,environment:signal.environment}
 }
+function gaEligible(signal:ObservationSignal|undefined):Eligibility|undefined{
+ if(!signal?.ga||!['en','es'].includes(signal.locale)||!['isolated_test','production'].includes(signal.environment)||signal.consent!=='granted'||!Number.isFinite(signal.at)||Date.now()<signal.at||Date.now()-signal.at>600000||[signal.epoch,signal.page,signal.request,signal.ga.epoch,signal.ga.page].some(x=>typeof x!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(x)))return
+ return {analyticsConsent:'granted',epoch:signal.epoch,observedAt:signal.at,locale:signal.locale,environment:signal.environment}
+}
 export async function collectAction<T>(signal:ObservationSignal|undefined,work:(sink:ProjectionSink)=>Promise<T>,population:'PRIVATE'|'BANK'|'SALE'|'RENT'|'UNKNOWN'='PRIVATE'):Promise<MeasuredResult<T>>{
- const measurementAllowed=!!signal&&(await verifiedMeasurementEligibility())==='eligible'
+ const gaAllowed=!!gaEligible(signal)
+ let measurementAllowed=false;if(!gaAllowed)try{measurementAllowed=!!signal&&(await verifiedMeasurementEligibility())==='eligible'}catch{}
  const events:Projection[]=[]
  const value=await work(async event=>{
   // Metadata is response-local and bounded. No provider call or outcome logging.
-  if(measurementAllowed&&eligible(signal)&&events.length<3&&JSON.stringify(event).length<=8192){events.push(event);if(signal?.journey){const proof=signal.journey,locale=signal.locale;try{after(async()=>{const {persistServerJourney}=await import('./journey-server');await persistServerJourney(proof,event.name,{...event.parameters,population},locale)})}catch{}}}
+  if(((measurementAllowed&&eligible(signal))||gaEligible(signal))&&events.length<3&&JSON.stringify(event).length<=8192){events.push(event);if(eligible(signal)&&signal?.journey){const proof=signal.journey,locale=signal.locale;try{after(async()=>{try{if(!measurementAllowed&&(await verifiedMeasurementEligibility())!=='eligible')return;const {persistServerJourney}=await import('./journey-server');await persistServerJourney(proof,event.name,{...event.parameters,population},locale)}catch{}})}catch{}}}
  })
  return {value,measurement:events.length&&signal?{request:signal.request,events}:null}
 }
 export async function observeExecution<T>(engine:EventPayloads['tw_execution_request']['capability_id'],kind:'engine'|'orchestrator',signal:ObservationSignal|undefined,work:()=>Promise<T>,sink?:ProjectionSink,population:'PRIVATE'|'BANK'|'SALE'|'RENT'|'UNKNOWN'='PRIVATE'):Promise<T>{
- const eligibility=eligible(signal);const deliver=sink;const key=signal?opaqueOutcome('request',signal.request):''
+ const eligibility=eligible(signal)||gaEligible(signal);const deliver=sink;const key=signal?opaqueOutcome('request',signal.request):''
  const base=()=>({observed_at_ms:Date.now(),schema_v:'1-proposed' as const,event_id:'e'+randomUUID().replaceAll('-',''),locale:signal!.locale,page_instance:signal!.page,consent_epoch:signal!.epoch,environment:signal!.environment})
  const send=async<N extends EventName>(name:N,payload:EventPayloads[N])=>{if(!eligibility||!deliver)return;await projectOutcome(name,payload,eligibility,async(n,p)=>deliver({name:n,parameters:p as Record<string,unknown>}))}
  // Local journey request is not a paid execution or a canonical credit receipt.
@@ -43,7 +48,7 @@ export async function observeExecution<T>(engine:EventPayloads['tw_execution_req
 }
 
 export async function observeReportRetrieval<T>(id:string,signal:ObservationSignal|undefined,work:()=>Promise<T>,sink?:ProjectionSink):Promise<T>{
- const report=await work();try{const eligibility=eligible(signal),deliver=sink,r=report as any
+ const report=await work();try{const eligibility=eligible(signal)||gaEligible(signal),deliver=sink,r=report as any
  if(eligibility&&deliver&&/^[0-9a-f-]{36}$/i.test(id)&&r?.reportId===id&&['twuanis-orchestrator-evidence-v1','twuanis-orchestrator-evidence-v2'].includes(r.format))await projectOutcome('tw_report_retrieve',{schema_v:'1-proposed',event_id:'e'+randomUUID().replaceAll('-',''),locale:signal!.locale,page_instance:signal!.page,consent_epoch:signal!.epoch,environment:signal!.environment,report_measurement_key:opaqueOutcome('report',id),outcome:'success'},eligibility,async(name,parameters)=>deliver({name,parameters}))
  }catch{}return report
 }

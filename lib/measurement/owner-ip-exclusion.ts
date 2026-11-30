@@ -9,7 +9,7 @@ export function sourceMeasurementEligibility(value:string|null,trusted:boolean):
  if(!value||value.includes(','))return 'unknown'
  const ip=value.trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/,'')
  if(!isIP(ip))return 'unknown'
- return createHash('sha256').update(ip).digest('hex')===approvedDigest?'excluded':'eligible'
+ return process.env.TWUANIS_MEASUREMENT_EXCLUDE_OWNER_IP!=='0'&&createHash('sha256').update(ip).digest('hex')===approvedDigest?'excluded':'eligible'
 }
 export async function requestMeasurementEligibility():Promise<'eligible'|'excluded'|'unknown'>{
  if(process.env.VERCEL!=='1')return 'eligible'

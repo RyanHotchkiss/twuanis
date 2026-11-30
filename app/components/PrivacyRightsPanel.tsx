@@ -1,6 +1,7 @@
 'use client'
 import {useEffect,useRef,useState} from 'react'
 import {choose} from '@/lib/measurement/runtime'
+import {gaChoose} from '@/lib/measurement/ga4-client'
 import {supabase} from '@/lib/supabase'
 import {readPrivacyAccount,preparePrivacyCase,reviewPrivacyCase} from '@/app/measurement/rights-actions'
 export default function PrivacyRightsPanel({es}:{es:boolean}){
@@ -12,7 +13,7 @@ export default function PrivacyRightsPanel({es}:{es:boolean}){
   if(!account||busy||kind==='measurement_erasure'&&!confirmed)return
   const version=generation.current;setBusy(true);if(!request.current)request.current=crypto.randomUUID()
   try{const r=await preparePrivacyCase({caseId:request.current,expectedAccount:account,kind,...(kind==='measurement_erasure'&&cursor.current?{cursor:cursor.current}:{})});if(version!==generation.current)return
-   setReceipt('receipt'in r&&typeof r.receipt==='string'?r.receipt:'');cursor.current='nextCursor'in r&&typeof r.nextCursor==='string'?r.nextCursor:undefined;setStatus(r.state);if(kind==='measurement_erasure'&&['PAGING','LOGICALLY_SUPPRESSED'].includes(r.state))choose('denied')
+   setReceipt('receipt'in r&&typeof r.receipt==='string'?r.receipt:'');cursor.current='nextCursor'in r&&typeof r.nextCursor==='string'?r.nextCursor:undefined;setStatus(r.state);if(kind==='measurement_erasure'&&['PAGING','LOGICALLY_SUPPRESSED'].includes(r.state)){gaChoose('denied');choose('denied')}
   }finally{setBusy(false)}
  }
  const label=status==='DISABLED'?(es?'La integración de solicitudes aún no está activa.':'Request integration is not active yet.'):

@@ -35,3 +35,13 @@
   outline: 2px solid currentColor;
   outline-offset: 3px;
 }
+
+.information { position: fixed; z-index: 999; bottom: 12px; left: 12px; width: min(440px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--border,#aaa); border-radius: 10px; background: var(--background,#fff); color: var(--foreground,#111); box-shadow: 0 3px 12px #0002; font-size: 13px; line-height: 1.35; }
+.information p { margin: 5px 0; }
+.information a { color: inherit; text-decoration: underline; }
+.dismiss { position: absolute; right: 8px; top: 4px; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 24px; line-height: 1; padding: 6px; }
+.dismiss:focus-visible, .information a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.continue { display: block; width: 100%; min-height: 44px; margin-top: 9px; border: 0; border-radius: 8px; background: #ff3b00; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+.continue:disabled { opacity: .55; cursor: not-allowed; }
+.continue:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

@@ -19,6 +19,6 @@ export async function verifiedMeasurementEligibility():Promise<'eligible'|'exclu
   let ownerTimer:ReturnType<typeof setTimeout>|undefined
   const owner=await Promise.race([db.rpc('is_current_user_owner'),new Promise<null>(resolve=>{ownerTimer=setTimeout(()=>resolve(null),2000)})]).finally(()=>{if(ownerTimer)clearTimeout(ownerTimer)})
   if(!owner||owner.error||typeof owner.data!=='boolean')return 'unknown'
-  return owner.data?'excluded':'eligible'
+  return owner.data&&process.env.TWUANIS_MEASUREMENT_EXCLUDE_OWNER!=='0'?'excluded':'eligible'
  }catch{return 'unknown'}
 }
