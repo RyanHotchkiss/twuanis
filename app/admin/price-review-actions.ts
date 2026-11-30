@@ -33,3 +33,26 @@ export async function readRejectedPriceReviews() {
   return {ok:true as const,data:result.data}
  } catch(error) {return {ok:false as const,error:error instanceof Error?error.message:'Unable to read rejected reviews'}}
 }
+
+export async function readApprovedPriceReviews() {
+ try {
+  await assertOwner()
+  const db=await createServerSupabaseClient()
+  const result=await db.rpc('read_owner_approved_price_reviews')
+  if(result.error)return {ok:false as const,error:result.error.message}
+  return {ok:true as const,data:result.data}
+ } catch(error) {return {ok:false as const,error:error instanceof Error?error.message:'Unable to read approved reviews'}}
+}
+
+export async function reversePriceReview(listing:string,revision:number,decision:'APPROVE'|'REJECT',decidedAt:string) {
+ try {
+  await assertOwner()
+  const db=await createServerSupabaseClient()
+  const result=await db.rpc('command_owner_reverse_price_review',{p_listing:listing,p_revision:revision,p_decision:decision,p_decided_at:decidedAt})
+  if(result.error)return {ok:false as const,error:result.error.message}
+  if(result.data?.ok!==true)return {ok:false as const,error:'Reversal was not completed'}
+  let invalidationWarning: string | undefined
+  try {const {invalidatePublicListingRepresentations}=await import('@/lib/semantic-invalidation');invalidatePublicListingRepresentations(listing)} catch(error) {invalidationWarning=error instanceof Error?error.message:'Public cache invalidation failed'}
+  return {ok:true as const,data:result.data,invalidationWarning}
+ } catch(error) {return {ok:false as const,error:error instanceof Error?error.message:'Unable to reverse decision'}}
+}
