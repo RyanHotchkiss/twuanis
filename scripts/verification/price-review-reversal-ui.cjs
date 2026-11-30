@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const root=path.resolve(__dirname,'../..');const calls=[];let confirm=true;let n=0;
 const fixture={listing_id:'fixture-id',revision:3,title:'Fixture',currency:'USD',amount:143000,transaction_type:'rent',images:[],approved_at:'2026-11-29T00:00:00Z',publication_status:'active',matches_current_price:true,approved_transaction_type:'rent',approved_property_type:'House'};
 const rejected={...fixture,listing_id:'rejected-id',rejected_at:'2026-11-29T00:00:00Z'};
-const state=[[rejected],[fixture],[],0,false,'',false];const fakeReact={...React,useState:()=>[state[n++],()=>{}],useEffect:()=>{},useCallback:f=>f,useRef:()=>({current:false})};
+const state=[null,null,[rejected],[fixture],[],0,false,'',false];const fakeReact={...React,useState:()=>[state[n++],()=>{}],useEffect:()=>{},useCallback:f=>f,useRef:()=>({current:false})};
 const actions={reversePriceReview:async(...args)=>{calls.push(args);return {ok:true,data:{disposition:'pending_review'}}},readPriceReviews:async()=>({ok:true,data:{items:[],pendingCount:0}}),readRejectedPriceReviews:async()=>({ok:true,data:{items:[]}}),readApprovedPriceReviews:async()=>({ok:true,data:{items:[]}})};
 const code=ts.transpileModule(fs.readFileSync(root+'/app/admin/AdminPriceReview.tsx','utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 const m={exports:{}};vm.runInNewContext(code,{module:m,exports:m.exports,require:id=>id==='react'?fakeReact:id==='react/jsx-runtime'?require('react/jsx-runtime'):id==='./price-review-actions'?actions:require(id),window:{confirm:()=>confirm},URL,process:{env:{}}});

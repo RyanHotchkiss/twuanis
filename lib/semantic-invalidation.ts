@@ -7,5 +7,5 @@ export function semanticListingPaths(id:string){
 // Called only after a successful authoritative commit receipt, never from speculative edits.
 // Failure does not turn an already committed publication into a claimed rolled-back operation.
 export function invalidatePublicListingRepresentations(id:string){
- try{for(const p of semanticListingPaths(id))revalidatePath(p)}catch{console.error('Public semantic invalidation requires retry; no current-cache success is asserted.')}
+ try{for(const p of semanticListingPaths(id))revalidatePath(p);return true}catch{console.error('Public semantic invalidation requires retry; no current-cache success is asserted.');return false}
 }
