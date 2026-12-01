@@ -14,8 +14,8 @@ export default function IntroductoryTour(){
  const [audioBlocked,setAudioBlocked]=useState(false),audio=useRef<HTMLAudioElement>(null),dialog=useRef<HTMLDivElement>(null),nextButton=useRef<HTMLButtonElement>(null),opener=useRef<HTMLElement|null>(null)
  const scenes=locale==='es'?spanishIntroScenes:introScenes
  const home='/'+locale,scene=scenes[index],es=locale==='es',closing=es&&scene.id==='C01',t=(en:string,sp:string)=>es?sp:en
- // Owner policy follows visible progress numbers, independent of locale and scene IDs.
- const directNext=[3,4,5,7,8,9].includes(index+1),hideSkip=[1,2,10,11,12,13].includes(index+1)
+ // Keep the existing per-scene controls when a scene is removed.
+ const directNext=['N04','N05','N07','N08','N09'].includes(scene.id),hideSkip=['N01','N02','N10','N11','U01','U02'].includes(scene.id)
  const visitsDestination=stage==='control'&&!!scene.destination
  const targetRoute=stage==='control'?home:scene.destination?.[locale]??home
  const currentRoute=path+(search.size?'?'+search.toString():'')
@@ -30,6 +30,7 @@ export default function IntroductoryTour(){
  function syncUtilities(){
   const element=audio.current;if(!continuous||!element||pendingSeek.current!==null)return
   if(element.currentTime>=SPANISH_UTILITY_NARRATION.end){finishUtilities();return}
+  if(element.currentTime>=11.70&&element.currentTime<16.90){element.pause();clearCutoff();setReady(false);setIndex(scenes.findIndex(item=>item.id==='U03'));setStage('control');return}
   const cue=SPANISH_UTILITY_NARRATION.cues.findLast(item=>element.currentTime>=item.start)
   if(cue&&cue.id!==scene.id){setIndex(scenes.findIndex(item=>item.id===cue.id));setStage('control')}
  }
@@ -38,7 +39,7 @@ export default function IntroductoryTour(){
   if(!continuous||!element||element.paused||element.seeking||pendingSeek.current!==null)return
   const remaining=SPANISH_UTILITY_NARRATION.end-element.currentTime
   if(remaining<=0){finishUtilities();return}
-  const boundary=SPANISH_UTILITY_NARRATION.cues.find(item=>item.start>element.currentTime)?.start??SPANISH_UTILITY_NARRATION.end
+  const boundary=element.currentTime<11.70?Math.min(11.70,SPANISH_UTILITY_NARRATION.cues.find(item=>item.start>element.currentTime)?.start??SPANISH_UTILITY_NARRATION.end):SPANISH_UTILITY_NARRATION.cues.find(item=>item.start>element.currentTime)?.start??SPANISH_UTILITY_NARRATION.end
   cutoffTimer.current=setTimeout(()=>{syncUtilities();scheduleCutoff()},Math.max(1,(boundary-element.currentTime)/element.playbackRate*1000))
  }
  function seekNarration(time:number){
@@ -58,7 +59,7 @@ export default function IntroductoryTour(){
  useEffect(()=>()=>clearCutoff(),[])
  const caption=stage==='destination'?scene.destinationCaption?.[locale]??scene.caption[locale]:scene.caption[locale]
  function stop(completed=false){clearCutoff();pendingSeek.current=null;audio.current?.pause();setActive(false);setFinished(completed);setRect(null);if(!(completed&&es))router.push(home,{scroll:true})}
- function advance(skip=false){if(!active||paused||(!ready&&!skip))return;if(continuous){const nextCue=SPANISH_UTILITY_NARRATION.cues.find(item=>item.id===scenes[index+1]?.id);if(nextCue){seekNarration(nextCue.start);setIndex(v=>v+1);setStage('control');return}finishUtilities();return}audio.current?.pause();setReady(false);if(stage==='control'&&scene.destination&&!skip){setStage('destination');return}if(index===scenes.length-1){stop(true);return}setIndex(v=>v+1);setStage('control')}
+ function advance(skip=false){if(!active||paused||(!ready&&!skip))return;if(continuous){if(scenes[index+1]?.id==='U03'){audio.current?.pause();clearCutoff();setReady(false);setIndex(v=>v+1);setStage('control');return}const nextCue=SPANISH_UTILITY_NARRATION.cues.find(item=>item.id===scenes[index+1]?.id);if(nextCue){seekNarration(nextCue.start);setIndex(v=>v+1);setStage('control');return}finishUtilities();return}audio.current?.pause();setReady(false);if(es&&stage==='control'&&scene.id==='U03')seekNarration(16.90);if(stage==='control'&&scene.destination&&!skip){setStage('destination');return}if(index===scenes.length-1){stop(true);return}setIndex(v=>v+1);setStage('control')}
  function start(){if(launcherTimer.current!==null){clearTimeout(launcherTimer.current);launcherTimer.current=null}setUtilityReady(false);pendingSeek.current=null;opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;setLocale(path.startsWith('/es')?'es':'en');setIndex(0);setStage('control');setPaused(false);setIssue('');setFinished(false);setActive(true)}
  // Block the actual application, including body portals; never dispatch clicks to underlying controls.
  useEffect(()=>{
@@ -118,7 +119,7 @@ export default function IntroductoryTour(){
     <button type="button" onClick={()=>setPaused(v=>!v)}>{paused?t('Resume','Reanudar'):t('Pause','Pausar')}</button>
     <button type="button" disabled={index===0&&stage==='control'||paused} onClick={previous}>{t('Previous','Anterior')}</button>
     {directNext?<>
-     {index+1!==3&&visitsDestination&&<button type="button" disabled={!ready||paused} onClick={()=>advance()}>{t('Visit destination','Visitar destino')}</button>}
+     {visitsDestination&&<button type="button" disabled={!ready||paused} onClick={()=>advance()}>{t('Visit destination','Visitar destino')}</button>}
      <button type="button" ref={nextButton} disabled={paused} onClick={()=>advance(true)}>{t('Next','Siguiente')}</button>
     </>:<>
      <button type="button" ref={nextButton} disabled={!ready||paused} onClick={()=>advance()}>{visitsDestination?t('Visit destination','Visitar destino'):index===scenes.length-1?t('Finish','Finalizar'):t('Next','Siguiente')}</button>

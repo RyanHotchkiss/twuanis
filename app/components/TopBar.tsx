@@ -12,7 +12,6 @@ import {useNavigationAvatar} from '@/lib/account-identity/navigation-avatar-clie
 import {
   Landmark,
   CircleUser,
-  Search,
   Megaphone,
   Compass,
   BookOpen,
@@ -518,6 +517,15 @@ const languageUrls={
 
       <div className="twuanis-topbar-sell-container" style={{...sharedContainer,border:'2px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'center'}}>
         <nav className="twuanis-top-navigation" data-labels-visible={showLabels} style={{...navContainer,width:'auto',overflowX:'visible'}}>
+          <Link data-tour-id="U03" href={isSpanish?'/es':'/en'} aria-label={isSpanish?'Inicio':'Home'} style={itemStyle()} onMouseEnter={()=>setHoveredItem('home')} onMouseLeave={()=>setHoveredItem(null)}>
+            <img src={theme==='light'?'/images/black-20S-logo.svg':'/images/white-20s-logo.svg'} alt="" width={TOPBAR_ICON_SIZE} height={TOPBAR_ICON_SIZE} style={{width:TOPBAR_ICON_SIZE,height:TOPBAR_ICON_SIZE,objectFit:'contain'}}/>
+            {navigationLabel('home',isSpanish?'Inicio':'Home',isSpanish?'Inicio':'Home')}
+          </Link>
+        </nav>
+      </div>
+
+      <div className="twuanis-topbar-sell-container" style={{...sharedContainer,border:'2px solid var(--border)',display:'flex',alignItems:'center',justifyContent:'center'}}>
+        <nav className="twuanis-top-navigation" data-labels-visible={showLabels} style={{...navContainer,width:'auto',overflowX:'visible'}}>
           {sellNavigation()}
         </nav>
       </div>
@@ -628,34 +636,6 @@ const languageUrls={
       </nav>
       </div>
 
-
-      <div className="twuanis-topbar-navigation-group" style={navigationGroupStyle}>
-      <nav className="twuanis-top-navigation" data-labels-visible={showLabels} style={{...navContainer,width:'auto',overflowX:'visible'}}>
-        {/* BUY */}
-        <Link data-tour-id="N03"
-          href={
-            isSpanish
-              ? '/es?overlay=looking'
-              : '/en?overlay=looking'
-          }
-          style={itemStyle()}
-          onMouseEnter={() =>
-            setHoveredItem('buy')
-          }
-          onMouseLeave={() =>
-            setHoveredItem(null)
-          }
-        >
-          <Search
-            size={TOPBAR_ICON_SIZE}
-            strokeWidth={0.65}
-            color={GOLD}
-          />
-
-          {navigationLabel('buy',isSpanish?'Comprar\nAlquilar\nArrendar':'Buy\nRent\nLease',isSpanish?'Comp.':'Buy')}
-                </Link>
-                      </nav>
-                      </div>
 
                       <div className="twuanis-topbar-navigation-group" style={navigationGroupStyle}>
                       <nav className="twuanis-top-navigation" data-labels-visible={showLabels} style={{...navContainer,width:'auto',overflowX:'visible'}}>

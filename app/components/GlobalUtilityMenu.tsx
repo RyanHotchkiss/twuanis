@@ -19,7 +19,7 @@ export default function GlobalUtilityMenu(){
  const es=pathname==='/es'||pathname.startsWith('/es/')||pathname.startsWith('/soporte/')||search.get('lang')==='es'
  const locale=es?'es':'en',admin=useAdminNavigation()
  const introBefore=useRef<'expanded'|'compact'|'collapsed'|null>(null)
- const [showTop,setShowTop]=useState(false),[spanishTourUtilities,setSpanishTourUtilities]=useState(false)
+ const [showTop,setShowTop]=useState(false),[spanishTourUtilities,setSpanishTourUtilities]=useState(false),[tourUtilities,setTourUtilities]=useState(false)
  const progressiveHome=pathname==='/en'||pathname==='/es'
  useEffect(()=>{
   if(!progressiveHome||stage!=='complete'){setShowTop(false);return}
@@ -47,9 +47,9 @@ export default function GlobalUtilityMenu(){
   verify();window.addEventListener('focus',verify)
   return()=>{alive=false;version++;subscription.unsubscribe();window.removeEventListener('focus',verify)}
  },[])
- useEffect(()=>{const reveal=(event:Event)=>{const detail=(event as CustomEvent).detail;setSpanishTourUtilities(es&&detail==='spanish-utilities');if(detail==='end'){if(introBefore.current!==null)setMenuState(introBefore.current);introBefore.current=null}else{cancelAutomatic();if(introBefore.current===null)introBefore.current=menuState;setMenuState('expanded')}};window.addEventListener('tw-intro-utilities',reveal);return()=>window.removeEventListener('tw-intro-utilities',reveal)},[menuState,es])
+ useEffect(()=>{const reveal=(event:Event)=>{const detail=(event as CustomEvent).detail;setTourUtilities(detail!=='end');setSpanishTourUtilities(es&&detail==='spanish-utilities');if(detail==='end'){if(introBefore.current!==null)setMenuState(introBefore.current);introBefore.current=null}else{cancelAutomatic();if(introBefore.current===null)introBefore.current=menuState;setMenuState('expanded')}};window.addEventListener('tw-intro-utilities',reveal);return()=>window.removeEventListener('tw-intro-utilities',reveal)},[menuState,es])
  if(stage!=='complete')return null
- const labels={top:es?'Volver arriba':'Back to top',home:es?'Inicio':'Home',support:es?'Ayuda por WhatsApp':'WhatsApp Support',admin:es?'Administración':'Admin',privacy:es?'Preferencias de privacidad':'Privacy Preferences'}
+ const labels={top:es?'Volver arriba':'Back to top',support:es?'Ayuda por WhatsApp':'WhatsApp Support',admin:es?'Administración':'Admin',privacy:es?'Preferencias de privacidad':'Privacy Preferences'}
  const login='/login?'+new URLSearchParams({lang:locale,next:safeAuthNext(supportPath(locale),locale)})
  const marketplace=/^\/(en\/(buy|rent-lease|bank-properties)|es\/(comprar|alquilar-arrendar|remates)|remates)(\/|$)/.test(pathname)
  const listingMarketplace=/^\/(en(?:\/(?:buy|rent|rent-lease))?|es(?:\/(?:comprar|alquilar|alquilar-arrendar))?)\/?$/.test(pathname)
@@ -58,11 +58,10 @@ export default function GlobalUtilityMenu(){
  const visibleMenuState=spanishTourUtilities?'expanded':menuState
  const menuExpanded=visibleMenuState==='expanded'
  const label=(text:string)=><span className={styles.label} aria-hidden="true">{text}</span>
- return <>{progressiveHome&&(showTop||spanishTourUtilities)&&<button data-tour-id="U02" data-theme={theme} className={`${styles.control} ${styles.scrollTopControl}`} aria-label={labels.top} onClick={scrollTop}><ArrowUp aria-hidden="true"/></button>}<nav aria-label={es?'Utilidades':'Utilities'} className={styles.menu} data-expanded={menuExpanded} data-homepage={progressiveHome} data-progressive-menu data-menu-state={visibleMenuState} onPointerDownCapture={cancelAutomatic} onKeyDownCapture={cancelAutomatic} onFocusCapture={cancelAutomatic} data-theme={theme} data-marketplace={marketplace}>
+ return <>{progressiveHome&&(showTop||tourUtilities)&&<button data-tour-id="U02" data-theme={theme} className={`${styles.control} ${styles.scrollTopControl}`} aria-label={labels.top} onClick={scrollTop}><ArrowUp aria-hidden="true"/></button>}<nav aria-label={es?'Utilidades':'Utilities'} className={styles.menu} data-expanded={menuExpanded} data-homepage={progressiveHome} data-progressive-menu data-menu-state={visibleMenuState} onPointerDownCapture={cancelAutomatic} onKeyDownCapture={cancelAutomatic} onFocusCapture={cancelAutomatic} data-theme={theme} data-marketplace={marketplace}>
   <button data-tour-id="U01" className={styles.toggle} aria-expanded={visibleMenuState!=='collapsed'} aria-controls="global-utility-controls" aria-label={visibleMenuState==='expanded'?(es?'Compactar menú':'Compact menu'):visibleMenuState==='compact'?(es?'Contraer menú':'Collapse menu'):(es?'Abrir menú':'Expand menu')} onClick={()=>{cancelAutomatic();setMenuState(value=>value==='expanded'?'compact':value==='compact'?'collapsed':'expanded')}}>{visibleMenuState==='expanded'?<ChevronRight size={18}/>:visibleMenuState==='compact'?<ChevronDown size={18}/>:<ChevronUp size={18}/>}</button>
   {visibleMenuState!=='collapsed'&&<div id="global-utility-controls" className={styles.controls}>
    {!progressiveHome&&<button data-tour-id="U02" className={styles.control} aria-label={labels.top} onClick={scrollTop}><ArrowUp aria-hidden="true"/>{label(labels.top)}</button>}
-   <Link data-tour-id="U03" className={styles.control} href={es?'/es':'/en'} aria-label={labels.home}><img className={styles.logo} src={theme==='light'?'/images/black-20S-logo.svg':'/images/white-20s-logo.svg'} alt=""/>{label(labels.home)}</Link>
    <a data-tour-id="U04" className={styles.control} data-muted={!authenticated} aria-label={authenticated?labels.support:labels.support+(es?' — Iniciar sesión':' — Sign in')} href={authenticated?supportPath(locale):login}><WhatsAppIcon/>{label(labels.support)}</a>
    <Link className={`${styles.control} ${styles.mobileFavorite}`} href={es?'/es/favoritos':'/en/favorites'} aria-label={es?'Favoritos':'Favorites'}><Heart aria-hidden="true"/>{label(es?'Favoritos':'Favorites')}</Link>
    {listingMarketplace&&<Link className={styles.control} href={es?'/es/deslizar':'/en/swipe'} aria-label={es?'Deslizar propiedades':'Swipe Properties'}><ArrowLeftRight aria-hidden="true"/>{label(es?'Deslizar propiedades':'Swipe Properties')}</Link>}
