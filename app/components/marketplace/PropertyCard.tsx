@@ -72,6 +72,10 @@ export default function PropertyCard({
   const [favoritePending,setFavoritePending]=useState(false)
   const [favoriteError,setFavoriteError]=useState('')
   const bank = property.market === 'remates'
+  const propertyTypeId = property.canonicalEvidence?.selections?.find((selection: {dimension:string}) => selection.dimension === 'property_type')?.ontology_term_id
+  const propertyTypeLabel = bank ? property.marketplace_property_type_label : language === 'es' && propertyTypeId
+    ? property.canonicalPresentation?.labels?.[propertyTypeId]?.es ?? null
+    : property.property_type
   const carouselActive=useCarouselSlideActive()
   const measurementRef=useListingMeasurement(String(property.id),language,bank?'bank':'private','exposure','self',placementKind!=='demonstration'&&carouselActive)
   compareDisabled = compareDisabled || bank
@@ -361,9 +365,9 @@ export default function PropertyCard({
               gap: '10px'
             }}
           >
-            {property.property_type && (
+            {propertyTypeLabel && (
               <span style={pill(theme)}>
-                {bank ? property.marketplace_property_type_label : property.property_type}
+                {propertyTypeLabel}
               </span>
             )}
 
