@@ -53,6 +53,7 @@ export default function ListingIntelligencePanel({context,language}:{context:Con
   finally{if(current.current===selectedKey)setBusy(b=>({...b,[lens]:false}))}
  }
  async function paid(order:string,account:string){const original=pending.current;if(!original||original.key!==current.current)return false;if(!await verifyListingPurchase(order,original.request,account))return false;const lens=await intent.current.consume(original.key,account,()=>verifyListingPurchase(order,original.request,account));if(!lens||pending.current!==original||current.current!==original.key)return false;pending.current=null;setCheckout(null);await run(lens,original.request);return true}
+ if(context.kind==='published')return null
  return <section className={styles.panel} aria-label={es?'Inteligencia de la propiedad':'Property intelligence'}>
  <h2>{es?'Inteligencia de la propiedad':'Property intelligence'}</h2>
  <p>{es?'Cada algoritmo analiza una pregunta fija: distrito o, si no está establecido, cantón; tipo de propiedad y transacción. Ejecutar es opcional; publicar sigue siendo gratis.':'Each algorithm analyzes a fixed district or, when unavailable, canton, property type and transaction question. Execution is optional; publishing remains free.'}</p>

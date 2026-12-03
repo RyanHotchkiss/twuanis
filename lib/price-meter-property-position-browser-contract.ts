@@ -21,5 +21,6 @@ export type PositionDTO = PositionFailure | {
   interval: 'below_p10' | 'p10_to_p25' | 'p25_to_median' | 'at_median' | 'median_to_p75' | 'p75_to_p90' | 'above_p90';
   tail: null | { thresholdPercentile: 10 | 90; thresholdPricePerM2: number; difference: number; percentDifference: number; percentageReference: 'selected_population_p10' | 'selected_population_p90' };
   constructionToLand: null | { propertyAreaM2: number; constructionAreaM2: number; ratio: number };
+  moneyDisplay?: Record<'en'|'es',Record<string,{primary:string;secondary:string|null;conversionUnavailable:boolean}>>;
   monetaryMethod: 'native_crc' | 'bccr_reference_sale'
 }

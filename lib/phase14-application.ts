@@ -2,6 +2,7 @@ import 'server-only'
 import { executePhase14ComparativeDiscovery } from './phase14-server-discovery'
 import { toPhase14BrowserResult } from './phase14-browser-result'
 import { getPhase14ListingPresentation } from './phase14-listing-presentation'
+import {discoveryMoneyDisplay,dualCurrencyPresentation} from './dual-currency-presentation'
 import type { Phase14ApplicationResponse } from './comparative-discovery-contract'
 
 // The transport cannot carry analytical intermediates, identity claims or presentation controls.
@@ -27,11 +28,12 @@ async function execute(input:unknown,hub:boolean):Promise<Phase14ApplicationResp
       propertyBases:[...new Set(source.observations.map(o=>o.observation.propertyBasis))],
       hydratedCount:source.hydratedInputCount,excludedCount:source.excludedListingCount,
       fx:fx?.source==='BCCR'?{source:fx.source,rate:fx.rate,effectiveDate:fx.effectiveDate,rateType:fx.rateType,resolutionMode:fx.resolutionMode}:null}:undefined
-    const base={analysis,...(context?{context}:{})}
+    const base={analysis:{...analysis,moneyDisplay:discoveryMoneyDisplay(analysis,fx?.rate??null)},...(context?{context}:{})}
     if (analysis.n === 0) return { ...base, listings: [] }
     // Ordinary presentation is optional; its failure never discards established analytical rows.
     try {
-      return { ...base, listings: await getPhase14ListingPresentation(analysis.results.map(row => row.listingId), analysis.transaction) }
+      const listings=await getPhase14ListingPresentation(analysis.results.map(row => row.listingId), analysis.transaction)
+      return {...base,listings:listings.map(row=>({...row,priceDisplay:row.price!==null&&row.currency?{en:dualCurrencyPresentation(row.price,row.currency,fx?.rate??null,'en'),es:dualCurrencyPresentation(row.price,row.currency,fx?.rate??null,'es')}:null}))}
     } catch {
       return { ...base, listings: [] }
     }

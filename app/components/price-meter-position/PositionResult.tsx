@@ -13,12 +13,14 @@ import local from './position.module.css'
 function Evidence({r,language}:{r:Extract<PositionDTO,{state:'ok'}>;language:'en'|'es'}){
  const population=useHubUniverse()
  const es=language==='es',l=positionLabels[language],f=(v:number|null,s=false)=>positionNumber(v,language,s),unit=es?r.unit.replace('/month','/mes'):r.unit
+ const suffix=es?(r.transactionType==='rent'?'/m²/mes':'/m²'):(r.transactionType==='rent'?'/m²/month':'/m²')
+ const money=(value:number|null,signed=false)=>{if(value===null)return '—';const v=r.moneyDisplay?.[language]?.[String(value)];if(!v)return `${f(value,signed)} ${unit}`;const sign=signed&&value>0?'+':'';return <>{sign}{v.primary}{suffix}{v.secondary&&<small> ({sign}{v.secondary}{suffix})</small>}</>}
  return <>
  <p>{population==='BANK'?priceMeaning(population,language):l[r.transactionType]} · {l[r.propertyBasis]} · {l[r.normalizationBasis]} · {unit}</p>
  <p>{l[r.reference.geographyLevel]}: {es?r.reference.geography.labelEs||r.reference.geography.label:r.reference.geography.labelEn||r.reference.geography.label} · {l.type}: {canonicalResultLabel({},'property_type',r.reference.propertyType.id,r.reference.propertyType.label,language)}</p>
  <p>{l.included} {l.areas}</p>
  <dl className={local.metrics}>
- {[[l.subject,`${f(r.subjectPricePerM2)} ${unit}`],[l.median,`${f(r.distribution.median)} ${unit}`],[l.percentile,f(r.percentile)],[l.n,`${r.n} · ${l.complete}`],[l.difference,`${f(r.difference,true)} ${unit} (${f(r.percentDifference,true)}%)`]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+ {[[l.subject,money(r.subjectPricePerM2)],[l.median,money(r.distribution.median)],[l.percentile,f(r.percentile)],[l.n,`${r.n} · ${l.complete}`],[l.difference,<>{money(r.difference,true)} ({f(r.percentDifference,true)}%)</>]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value}</dd></div>)}
  </dl><p>{l.denominator}</p>
  <div className={local.position} aria-label={es?'Posición percentil de la propiedad':'Property percentile position'}>
   <div className={local.track}>
@@ -29,10 +31,11 @@ function Evidence({r,language}:{r:Extract<PositionDTO,{state:'ok'}>;language:'en
  </div>
  <p>{l.below}: {r.below} · {l.equal}: {r.equal} · {l.above}: {r.above}</p>
  <p>{l.interval}: {positionIntervals[r.interval]}</p>
- <details><summary>{l.distribution}</summary><dl className={local.metrics}>{(['minimum','p10','p25','median','p75','p90','maximum','iqr'] as const).map(k=><div key={k}><dt>{k in l?l[k as 'minimum'|'median'|'maximum'|'iqr']:k.toUpperCase()}</dt><dd>{f(r.distribution[k])} {unit}</dd></div>)}</dl></details>
- <details><summary>{es?'Valores numéricos sin redondear':'Unrounded numerical evidence'}</summary><dl className={local.metrics}>{[[l.subject,r.subjectPricePerM2],[l.percentile,r.percentile],[l.difference,r.difference],[es?'Diferencia porcentual':'Percentage difference',r.percentDifference],...Object.entries(r.distribution).map(([key,value])=>[key in l?l[key as 'minimum'|'median'|'maximum'|'iqr']:key.toUpperCase(),value])].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}</dl><p>{unit} · {es?'El percentil y la diferencia porcentual se expresan en %.':'Percentile and percentage difference are expressed in %.'}</p></details>
- {r.tail&&<p>{l.tail}: P{r.tail.thresholdPercentile} = {f(r.tail.thresholdPricePerM2)} {unit}. {l.tailDifference}: {f(r.tail.difference,true)} {unit} ({f(r.tail.percentDifference,true)}%; P{r.tail.thresholdPercentile}).</p>}
+ <details><summary>{l.distribution}</summary><dl className={local.metrics}>{(['minimum','p10','p25','median','p75','p90','maximum','iqr'] as const).map(k=><div key={k}><dt>{k in l?l[k as 'minimum'|'median'|'maximum'|'iqr']:k.toUpperCase()}</dt><dd>{money(r.distribution[k])}</dd></div>)}</dl></details>
+ <details><summary>{es?'Valores numéricos sin redondear':'Unrounded numerical evidence'}</summary><dl className={local.metrics}>{[[l.subject,r.subjectPricePerM2],[l.percentile,r.percentile],[l.difference,r.difference],[es?'Diferencia porcentual':'Percentage difference',r.percentDifference],...Object.entries(r.distribution).map(([key,value])=>[key in l?l[key as 'minimum'|'median'|'maximum'|'iqr']:key.toUpperCase(),value])].map(([key,value])=><div key={key}><dt>{key}</dt><dd>{key===l.percentile||key===(es?'Diferencia porcentual':'Percentage difference')?String(value):<>{String(value)} CRC · {money(typeof value==='number'?value:null)}</>}</dd></div>)}</dl><p>{unit} · {es?'El percentil y la diferencia porcentual se expresan en %.':'Percentile and percentage difference are expressed in %.'}</p></details>
+ {r.tail&&<p>{l.tail}: P{r.tail.thresholdPercentile} = {money(r.tail.thresholdPricePerM2)}. {l.tailDifference}: {money(r.tail.difference,true)} ({f(r.tail.percentDifference,true)}%; P{r.tail.thresholdPercentile}).</p>}
  {r.constructionToLand&&<p>{l.ratio}: {f(r.constructionToLand.ratio)} ({f(r.constructionToLand.constructionAreaM2)} m² / {f(r.constructionToLand.propertyAreaM2)} m²). {es?'No es cobertura del terreno.':'This is not site coverage.'}</p>}
+ {r.moneyDisplay?.[language]?.[String(r.subjectPricePerM2)]?.conversionUnavailable!==false&&<p>{es?'Conversión monetaria no disponible para este resultado.':'Currency conversion is unavailable for this result.'}</p>}
  <p>{l.date}: {r.analyticalDate}. {r.monetaryMethod==='native_crc'?l.native:l.fx}</p>
  </>
 }

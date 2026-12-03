@@ -1,5 +1,6 @@
 import {ordinaryUniverse,assertSameUniverse} from './analytical-universe'
 import 'server-only'
+import {analyticalMoneyDisplay} from './dual-currency-presentation'
 import {authorizePreviouslyPublicCapability} from './package-capability-authorization'
 import { resolveCanonicalMarketRequest,canonicalMarketFilterBoundary } from './canonical-market-request'
 import { readMarketNumericalSurvivors } from './canonical-market-acquisition'
@@ -333,6 +334,7 @@ export function calculateMarketComparisonSide(listings:any[],filters:SideFilters
     // Already-calculated statistics for chart geometry; no parsing formatted text.
     metrics: {averageSalePrice,medianSalePrice,averageRent,medianRent,averagePropertyArea,averageConstructionArea},
     metricCounts: {salePrices:salePrices.length,rentPrices:rentPrices.length,propertyAreas:propertyAreas.length,constructionAreas:constructionAreas.length},
+    moneyDisplay:analyticalMoneyDisplay([averageSalePrice,medianSalePrice,averageRent,medianRent],usdToCrcRate),
 
     sampleSize:
       listings.length,

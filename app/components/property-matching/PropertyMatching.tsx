@@ -9,7 +9,7 @@ import type {MatchEvidence,MatchExplanation} from '@/lib/market-matching-evidenc
 import shared from '../market-summary/workspace.module.css'
 import styles from './matching.module.css'
 type Preference={dimension:string;identity:string;label:string;state:'MATCH'|'NONMATCH'|'UNKNOWN';explanation?:MatchExplanation}
-type Listing={id:string;transaction?:'sale'|'rent';title:string|null;images:string[];formattedPrice:string|null;province:string|null;canton:string|null;property_type:string|null;matchScore:number|null;confirmedMatches:number;confirmedNonmatches:number;unknown:number;preferences:Preference[]}
+type Listing={id:string;transaction?:'sale'|'rent';title:string|null;images:string[];formattedPrice:string|null;priceDisplay?:Record<'en'|'es',{primary:string;secondary:string|null;conversionUnavailable:boolean}|null>|null;province:string|null;canton:string|null;property_type:string|null;matchScore:number|null;confirmedMatches:number;confirmedNonmatches:number;unknown:number;preferences:Preference[]}
 type Result={totalListings:number;listings:Listing[]}
 export default function PropertyMatching({options,filters,language='en'}:{options:ExplorerOptions;filters:Filters;language?:Language}){
  const es=language==='es',number=new Intl.NumberFormat(es?'es-CR':'en-US',{maximumFractionDigits:2})

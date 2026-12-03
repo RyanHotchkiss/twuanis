@@ -38,7 +38,7 @@ let harness=fs.readFileSync(root+'/scripts/verification/phase14-step1.cjs','utf8
 harness=harness.replace("if(f==='lib/supabase-admin.ts')", "if(f==='lib/phase14-listing-presentation.ts')return {getPhase14ListingPresentation:async()=>{presentation14++;return []}};if(f==='lib/phase14-option-catalog.ts')return {readPhase14OptionCatalog:async()=>{throw Error('No catalog in action')}};if(f==='lib/supabase-admin.ts')");
 const setup=fs.readFileSync(root+'/scripts/verification/phase14-step11.cjs','utf8').split('const scenarios=String.raw`')[1].split('async function run(){')[0];
 const actionTests=String.raw`
-allowed.add('lib/phase14-browser-result.ts');allowed.add('lib/phase14-application.ts');allowed.add('lib/comparative-discovery-action.ts');
+allowed.add('lib/dual-currency-presentation.ts');allowed.add('lib/currency-conversion.ts');allowed.add('lib/phase14-browser-result.ts');allowed.add('lib/phase14-application.ts');allowed.add('lib/comparative-discovery-action.ts');
 let execution14=0,project14=0;const originalExecute=server.executePhase14ComparativeDiscovery;server.executePhase14ComparativeDiscovery=async(...a)=>{execution14++;return originalExecute(...a)};
 const projection14=load('lib/phase14-browser-result.ts'),originalProject=projection14.toPhase14BrowserResult;projection14.toPhase14BrowserResult=(r)=>{project14++;return originalProject(r)};
 const action14=load('lib/comparative-discovery-action.ts');
@@ -53,7 +53,7 @@ async function runAction14(){
  }
  for(const tx of ['sale','rent'])for(const basis of ['land','construction']){
   const p=prepare11({tx,basis,n:2});presentation14=execution14=project14=0;
-  const result=await action14.analyzePhase14Market({request:p.input,normalization:p.basis});eq(result.analysis.state,'complete');eq(result.analysis.n,2);eq(execution14,1);eq(project14,1);eq(presentation14,1);ok(calls.some(c=>c.auth));ok(calls.some(c=>c.entitlement));
+  const result=await action14.analyzePhase14Market({request:p.input,normalization:p.basis});eq(result.analysis.state,'complete');eq(result.analysis.n,2);ok(!!result.analysis.moneyDisplay);eq(execution14,1);eq(project14,1);eq(presentation14,1);ok(calls.some(c=>c.auth));ok(calls.some(c=>c.entitlement));
   // Same input, later lost entitlement: a second execution must reauthorize, never reuse UI authority.
   auth=true;entitled=false;calls=[];logical=[];presentation14=0;
   const again=await action14.analyzePhase14Market({request:p.input,normalization:p.basis});eq(again.analysis.code,'entitlement_required');eq(logical,['1']);eq(presentation14,0);ok(calls.some(c=>c.auth));ok(calls.some(c=>c.entitlement));

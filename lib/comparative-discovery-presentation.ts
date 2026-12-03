@@ -9,7 +9,7 @@ export const positionLabels = {
 }
 export type Column = { id: string; en: string; es: string; value: (row: DisplayRow) => string | number | null; sortable: boolean; format?: 'percent' | 'position' | 'money' }
 const analytical = (id: keyof Phase14BrowserObservation, en: string, es: string, format?: Column['format']): Column => ({ id, en, es, format, sortable: true, value: r => r.analysis[id] as number })
-const ordinary = (id: keyof Phase14ListingPresentation, en: string, es: string): Column => ({ id, en, es, sortable: true, value: r => r.listing?.[id] ?? null })
+const ordinary = (id: Exclude<keyof Phase14ListingPresentation,'priceDisplay'>, en: string, es: string): Column => ({ id, en, es, sortable: true, value: r => r.listing?.[id] ?? null })
 // One registry drives table headers, sorting controls and column visibility.
 export const columns: readonly Column[] = [
   ordinary('title','Property','Propiedad'),

@@ -7,6 +7,7 @@ export const cohortFields=['province','canton','district','property_type','chara
 export const comparisonKeys=['transaction_type','property_basis','normalization_basis','reference_cohort',...['a','b'].flatMap(p=>cohortFields.map(k=>`${p}_${k}`))]
 export function comparisonSnapshot(input:Record<string,string|undefined>){return Object.fromEntries(comparisonKeys.flatMap(k=>input[k]?[[k,input[k]]]:[])) as Record<string,string|undefined>}
 export type CohortResult={
+ moneyDisplay?:Record<'en'|'es',Record<string,{primary:string;secondary:string|null;conversionUnavailable:boolean}>>;
  request:PriceMeterComparisonRequest;
  analyticalIdentity:{transactionType:'sale'|'rent';propertyBasis:'land_only'|'improved_property';normalizationBasis:'land'|'construction';analyticalCurrency:'CRC';analyticalDate:string};
  fx:PriceMeterFxIdentity|null;

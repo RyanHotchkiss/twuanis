@@ -1,3 +1,4 @@
+import ListingAskingPrice from '@/app/components/property-detail/ListingAskingPrice'
 import PublicListingMarketWorkspaceServer from '@/app/components/property-detail/PublicListingMarketWorkspaceServer'
 import PublicListingMarketSummary from '@/app/components/property-detail/PublicListingMarketSummary'
 import {publishedListingSnapshot} from '@/lib/lpi-published-snapshot'
@@ -259,15 +260,9 @@ return (
 
             <div style={priceCard}>
 
-                {originalMonetaryValue ? (
-                  originalMonetaryValue.currency === 'USD' ? (
-                    `$${Math.round(originalMonetaryValue.amount).toLocaleString()}`
-                  ) : (
-                    `₡${Math.round(originalMonetaryValue.amount).toLocaleString()}`
-                  )
-                ) : (
-                  'Precio No Disponible'
-                )}
+                <Suspense fallback={originalMonetaryValue ? `${originalMonetaryValue.currency} ${originalMonetaryValue.amount}` : '—'}>
+                  <ListingAskingPrice listingId={listing.id} transaction="sale" actualTransaction={data.transaction_type} evidence={canonicalEvidence} language="es" money={originalMonetaryValue} />
+                </Suspense>
 
             </div>
 

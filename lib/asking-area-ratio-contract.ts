@@ -66,6 +66,8 @@ export type RatioResponse = {
     error: 'invalid_question' | 'execution_unavailable';
 } | {
     question: RatioQuestion;
+    covarianceDisplay?: Record<'en'|'es',Record<string,{primary:string;secondary:string|null;conversionUnavailable:boolean}>>;
+    moneyDisplay?: Record<'en'|'es',Record<string,{primary:string;secondary:string|null;conversionUnavailable:boolean}>>;
     evidence: RatioEvidence;
     methodology: string;
     analyticalDate: string;

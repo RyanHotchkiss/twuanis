@@ -11,6 +11,7 @@ import {validateQuestion,compare} from './asking-price-question'
 import {resolvePropertyAreaConstraint,resolveConstructionAreaConstraint} from './market-intelligence-area-ranges'
 import {buildNumericalDistribution} from './numerical-distribution'
 import {normalizeAmountToCrc} from './currency-conversion'
+import {analyticalMoneyDisplay,dualCurrencyPresentation} from './dual-currency-presentation'
 import {type CanonicalMarketRequest} from './canonical-market-request'
 
 const label=(term:any)=>({en:term?.term_name_en||term?.term_name||'',es:term?.term_name_es||term?.term_name||''})
@@ -48,7 +49,8 @@ export function askingResult(input:unknown,rows:EngineRow[],r:PopulationEngineRe
   if(item.row.currency==='USD'&&!context.fx)throw Error('Missing committed FX.')
   prices.push(normalizeAmountToCrc({amount,currency:item.row.currency,usdToCrcRate:context.fx?.rate??1}))
  }
- return {ok:true as const,result:{schemaVersion:1 as const,engine:'market-asking-price-distribution' as const,question,questionIdentity:JSON.stringify(question),labels,outcome:!selected.length?'empty_market' as const:!prices.length?'no_eligible_prices' as const:'complete' as const,marketPopulation:selected.length,askingPricePopulation:prices.length,exclusions,currency:'CRC' as const,unit:question.transaction==='rent'?'monthly_asking_price' as const:'total_asking_price' as const,analyticalDate:context.date,fx:context.fx,methodology:'linear_interpolation_n_minus_1_p' as const,statistics:buildNumericalDistribution(prices),completeness:{complete:true as const,snapshotGuaranteed:false as const}}}
+ const statistics=buildNumericalDistribution(prices)
+ return {ok:true as const,result:{schemaVersion:1 as const,engine:'market-asking-price-distribution' as const,question,questionIdentity:JSON.stringify(question),labels,outcome:!selected.length?'empty_market' as const:!prices.length?'no_eligible_prices' as const:'complete' as const,marketPopulation:selected.length,askingPricePopulation:prices.length,exclusions,currency:'CRC' as const,unit:question.transaction==='rent'?'monthly_asking_price' as const:'total_asking_price' as const,analyticalDate:context.date,fx:context.fx,methodology:'linear_interpolation_n_minus_1_p' as const,statistics,moneyDisplay:analyticalMoneyDisplay(Object.values(statistics),context.fx?.rate??null),completeness:{complete:true as const,snapshotGuaranteed:false as const}}}
 }
 /** Display authority is the existing public Bank reader, never an ordinary UUID lookup. */
 export async function bankCards(ids:readonly string[],items:EngineRow[],language:'en'|'es'){
@@ -61,7 +63,7 @@ export async function bankCards(ids:readonly string[],items:EngineRow[],language
  }
  return output
 }
-export async function matchingResult(r:PopulationEngineRequest,items:EngineRow[],q:CanonicalMarketRequest,ranked:readonly {id:string;preferences:readonly AtomicPreferenceEvidence[];matchScore:number|null;matchState:string;confirmedMatches:number;confirmedNonmatches:number;unknown:number}[],terms:Dictionary){
+export async function matchingResult(r:PopulationEngineRequest,items:EngineRow[],q:CanonicalMarketRequest,ranked:readonly {id:string;preferences:readonly AtomicPreferenceEvidence[];matchScore:number|null;matchState:string;confirmedMatches:number;confirmedNonmatches:number;unknown:number}[],terms:Dictionary,rate:number|null=null){
  if(r.scope.population!=='BANK')throw Error('Bank-specific presentation requires Bank authority.')
  const displayed=ranked.slice(0,12),cards=await bankCards(displayed.map(x=>x.id),items,r.language)
  const evidence={canonical:new Map(items.map(i=>[i.id,{listing_id:i.id,canonical_domain_version:1 as const,facts:i.facts,selections:i.selections,geography:i.geography}])),classifications:new Map(items.map(i=>[i.id,new Set(i.selections.map(s=>s.ontology_term_id))]))}
@@ -71,6 +73,6 @@ export async function matchingResult(r:PopulationEngineRequest,items:EngineRow[]
   const fact=(dimension:string)=>{const f=row.facts.find(f=>f.dimension===dimension);return f?.kind==='exact'?f.exact_value:f?.kind==='category'?label(terms.get(f.category_term_id!))[r.language]:null}
   const names:Record<string,[string,string]>={property_area:['Property Area','Área del terreno'],construction_area:['Construction Area','Área de construcción'],year_built:['Year Built','Año de construcción'],distance_to_paved_road:['Distance to paved road','Distancia a carretera pavimentada']}
   const preferences=result.preferences.map(p=>({...p,label:names[p.dimension]?.[r.language==='es'?1:0]??p.label,explanation:explainMarketPreference(q,row.row,evidence,p)}))
-  return {id:result.id,bankListingId:card.id,url:`${bankPath(r.language)}/${card.id}`,transaction:'bank',province:geo('province'),canton:geo('canton'),property_type:card.marketplace_property_type_label??null,bedrooms:fact('bedrooms'),bathrooms:fact('bathrooms'),title:card.title,images:card.images.slice(0,1),formattedPrice:row.row.current_price!==null?`${row.row.currency} ${exactMoney(row.row.originalPrice??String(row.row.current_price),r.language)}`:null,matchScore:result.matchScore,matchState:result.matchState,confirmedMatches:result.confirmedMatches,confirmedNonmatches:result.confirmedNonmatches,unknown:result.unknown,preferences,matchReasons:preferences.filter(p=>p.state==='MATCH').map(p=>p.label),missingFeatures:preferences.filter(p=>p.state==='NONMATCH').map(p=>p.label),unknownFeatures:preferences.filter(p=>p.state==='UNKNOWN').map(p=>p.label)}
+  return {id:result.id,bankListingId:card.id,url:`${bankPath(r.language)}/${card.id}`,transaction:'bank',province:geo('province'),canton:geo('canton'),property_type:card.marketplace_property_type_label??null,bedrooms:fact('bedrooms'),bathrooms:fact('bathrooms'),title:card.title,images:card.images.slice(0,1),priceDisplay:row.row.current_price!==null&&(row.row.currency==='USD'||row.row.currency==='CRC')?{en:dualCurrencyPresentation(Number(row.row.current_price),row.row.currency,rate,'en'),es:dualCurrencyPresentation(Number(row.row.current_price),row.row.currency,rate,'es')}:null,formattedPrice:row.row.current_price!==null?`${row.row.currency} ${exactMoney(row.row.originalPrice??String(row.row.current_price),r.language)}`:null,matchScore:result.matchScore,matchState:result.matchState,confirmedMatches:result.confirmedMatches,confirmedNonmatches:result.confirmedNonmatches,unknown:result.unknown,preferences,matchReasons:preferences.filter(p=>p.state==='MATCH').map(p=>p.label),missingFeatures:preferences.filter(p=>p.state==='NONMATCH').map(p=>p.label),unknownFeatures:preferences.filter(p=>p.state==='UNKNOWN').map(p=>p.label)}
  })}
 }

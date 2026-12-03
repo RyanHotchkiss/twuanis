@@ -1,4 +1,5 @@
 import 'server-only'
+import {analyticalMoneyDisplay} from './dual-currency-presentation'
 import type { PositionResult } from './price-meter-property-position-result-contract'
 import type { PositionDTO, PositionPlace } from './price-meter-property-position-browser-contract'
 const place = (g: PositionPlace): PositionPlace => ({ id:g.id, label:g.label, labelEn:g.labelEn, labelEs:g.labelEs })
@@ -18,5 +19,6 @@ export function toPositionDTO(result: PositionResult): PositionDTO {
     tail:t ? {thresholdPercentile:t.thresholdPercentile,thresholdPricePerM2:t.thresholdPricePerM2,difference:t.differenceFromThreshold,
       percentDifference:t.percentDifferenceFromThreshold,percentageReference:t.percentageReference} : null,
     constructionToLand:c ? {propertyAreaM2:c.propertyAreaM2,constructionAreaM2:c.constructionAreaM2,ratio:c.constructionToLandRatio} : null,
+    moneyDisplay:analyticalMoneyDisplay([e.propertyPricePerM2,d.minimum,d.p10,d.p25,d.median,d.p75,d.p90,d.maximum,d.iqr,e.medianPosition.difference,t?.thresholdPricePerM2,t?.differenceFromThreshold],result.fx?.rate??null),
     monetaryMethod:result.fx ? 'bccr_reference_sale' : 'native_crc' }
 }

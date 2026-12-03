@@ -7,6 +7,7 @@ import {loadPriceMeterObservations,type PriceMeterMarketFilters} from './price-m
 import {buildPriceMeterTransactionCohorts} from './price-meter-transaction-cohort'
 import {buildPriceMeterAnalyticalCohort} from './price-meter-analytical-cohort'
 import {buildPriceMeterDistribution} from './price-meter-distribution'
+import {analyticalMoneyDisplay} from './dual-currency-presentation'
 import {buildPriceMeterGeographicLevel} from './price-meter-geographic-distribution'
 import {buildPriceMeterGeographicStatistics} from './price-meter-geographic-statistics'
 import {buildPriceMeterGeographicConclusions} from './price-meter-geographic-conclusions'
@@ -63,7 +64,8 @@ export function buildSelectedPriceMeterPresentation({filters,language,engines,cl
  const intelligence:any={distributions:{},geographicStatistics:{},geographicConclusions:{},sizeRelationships:{},constructionToLand:null}
  if(requested){
   const key:Key=requested.propertyBasis==='land_only'?'vacantLandLandNormalized':requested.normalizationBasis==='land'?'improvedLandNormalized':'improvedConstructionNormalized'
-  intelligence.distributions[key]=distribution(key)
+  const result=distribution(key)
+  intelligence.distributions[key]={...result,moneyDisplay:analyticalMoneyDisplay([result.minimum,result.p10,result.p25,result.median,result.average,result.p75,result.p90,result.maximum,result.iqr],fxIdentity?.rate??null)}
  }
 
  let geographicResult: any
@@ -79,6 +81,7 @@ export function buildSelectedPriceMeterPresentation({filters,language,engines,cl
    boundary:{province:filters.province??null,canton:filters.canton??null},
    fx:fxIdentity?{baseCurrency:fxIdentity.baseCurrency,quoteCurrency:fxIdentity.quoteCurrency,rate:fxIdentity.rate,rateType:fxIdentity.rateType,effectiveDate:fxIdentity.effectiveDate,source:fxIdentity.source,resolutionMode:fxIdentity.resolutionMode}:null,
    reference:{median:reference.median,n:reference.sampleSize},
+   moneyDisplay:analyticalMoneyDisplay([reference.median,...statistics.flatMap(s=>[s.distribution.median,s.medianDifferenceFromSelectedMarket])],fxIdentity?.rate??null),
    rows:statistics.map(s=>({geography:term(s.geography[s.level]),rank:s.rank,n:s.distribution.sampleSize,median:s.distribution.median,difference:s.medianDifferenceFromSelectedMarket,percentDifference:s.medianPercentAboveOrBelowSelectedMarket}))}
  }
 
@@ -86,10 +89,13 @@ export function buildSelectedPriceMeterPresentation({filters,language,engines,cl
   const key=sizeDefinition.normalizationBasis==='land'?'improvedLandNormalized':'improvedConstructionNormalized'
   const population=buildPriceMeterSizeRelationshipPopulation({cohort:cohort(key),relationshipKind:sizeKind})
   const result=buildPriceMeterSizeRelationshipResult({coordinates:population.coordinates,representedObservationCount:population.representedObservationCount})
-  intelligence.sizeRelationships[sizeMode==='property-area'?'propertyArea':'constructionArea']={population,result}
+  const monetary=population.bands.map(b=>b.medianNormalizedRatio)
+  intelligence.sizeRelationships[sizeMode==='property-area'?'propertyArea':'constructionArea']={population,result,moneyDisplay:analyticalMoneyDisplay([...monetary,Math.max(1,...monetary.filter((v):v is number=>v!==null))],fxIdentity?.rate??null)}
  }
- const constructionLandResult=clDefinition?{
-  ...buildSelectedConstructionLand(listings.map(l=>l.analyticalIdentity),transaction,clNormalization),
+ const clEvidence=clDefinition?buildSelectedConstructionLand(listings.map(l=>l.analyticalIdentity),transaction,clNormalization):undefined
+ const constructionLandResult=clDefinition&&clEvidence?{
+  ...clEvidence,
+  moneyDisplay:analyticalMoneyDisplay([...clEvidence.cohorts.map(c=>c.medianPricePerM2),...clEvidence.relationship.coordinates.map(p=>p.normalizedPricePerM2),Math.max(1,...clEvidence.relationship.coordinates.map(p=>p.normalizedPricePerM2))],fxIdentity?.rate??null),
   context:{...clDefinition,transactionType:transaction,analyticalCurrency:'CRC' as const,analyticalDate,marketListingCount:listings.length,fx:fxIdentity?{rate:fxIdentity.rate,source:fxIdentity.source,effectiveDate:fxIdentity.effectiveDate,rateType:fxIdentity.rateType,resolutionMode:fxIdentity.resolutionMode}:null}
  }:undefined
  const sizeContext=sizeMode&&sizeDefinition?{mode:sizeMode,...sizeDefinition,transactionType:transaction,analyticalCurrency:'CRC' as const,analyticalDate,marketListingCount:listings.length,fx:fxIdentity?{rate:fxIdentity.rate,source:fxIdentity.source,effectiveDate:fxIdentity.effectiveDate,rateType:fxIdentity.rateType,resolutionMode:fxIdentity.resolutionMode}:null}:undefined

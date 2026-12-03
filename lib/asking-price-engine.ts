@@ -8,6 +8,7 @@ import { normalizeAmountToCrc } from './currency-conversion'
 import { getHistoricalUsdToCrcRate } from './fx/fx-service'
 import { getCurrentAnalyticalDate } from './analysis-date'
 import { buildNumericalDistribution } from './numerical-distribution'
+import {analyticalMoneyDisplay} from './dual-currency-presentation'
 // Engine-specific public capability. No identity/entitlement is accepted from the browser.
 function authorizePublicExecution(){return Object.freeze({engine:ENGINE,allowed:true as const})}
 function project(result:Result):Result {
@@ -16,7 +17,7 @@ function project(result:Result):Result {
  marketPopulation:result.marketPopulation,askingPricePopulation:result.askingPricePopulation,
  exclusions:{missingAmount:result.exclusions.missingAmount,invalidAmount:result.exclusions.invalidAmount,unsupportedCurrency:result.exclusions.unsupportedCurrency},
  currency:'CRC',unit:result.unit,analyticalDate:result.analyticalDate,fx:result.fx?{baseCurrency:'USD',quoteCurrency:'CRC',rate:result.fx.rate,rateType:'reference_sale',source:'BCCR',analyticalDate:result.fx.analyticalDate,effectiveDate:result.fx.effectiveDate,resolutionMode:result.fx.resolutionMode}:null,
- ...(result.subjectAnalyticalPrice!=null?{subjectAnalyticalPrice:result.subjectAnalyticalPrice}:{}),methodology:'linear_interpolation_n_minus_1_p',statistics:{minimum:s.minimum,p10:s.p10,p25:s.p25,median:s.median,average:s.average,p75:s.p75,p90:s.p90,maximum:s.maximum,iqr:s.iqr},completeness:{complete:true,snapshotGuaranteed:false}}
+ ...(result.subjectAnalyticalPrice!=null?{subjectAnalyticalPrice:result.subjectAnalyticalPrice}:{}),moneyDisplay:analyticalMoneyDisplay([...Object.values(s),result.subjectAnalyticalPrice],result.fx?.rate??null),methodology:'linear_interpolation_n_minus_1_p',statistics:{minimum:s.minimum,p10:s.p10,p25:s.p25,median:s.median,average:s.average,p75:s.p75,p90:s.p90,maximum:s.maximum,iqr:s.iqr},completeness:{complete:true,snapshotGuaranteed:false}}
 }
 export async function executeAskingPrice(input:unknown,subjectListingId?:string):Promise<Response>{
  await authorizePreviouslyPublicCapability('cap-market-asking-price-distribution')

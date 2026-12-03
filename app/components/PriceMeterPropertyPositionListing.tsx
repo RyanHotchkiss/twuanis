@@ -25,24 +25,26 @@ const unavailable:PositionFailure={state:'execution_unavailable',reason:'request
 export function PositionEvidence({result:r,lang}:{result:Extract<PositionDTO,{state:'ok'}>;lang:'en'|'es'}) {
  const l=positionLabels[lang], f=(v:number|null,s=false)=>positionNumber(v,lang,s)
  const unit=lang==='es' && r.unit==='CRC/m²/month' ? 'CRC/m²/mes' : r.unit
+ const money=(value:number|null)=>{if(value===null)return '—';const d=r.moneyDisplay?.[lang]?.[String(value)];const suffix=r.transactionType==='rent'?(lang==='es'?'/m²/mes':'/m²/month'):'/m²';return d?<>{d.primary}{suffix}{d.secondary&&<> <small>({d.secondary}{suffix})</small></>}</>:<>{f(value)} {unit}</>}
  const place=r.reference.geography
  return <div className="space-y-3">
   <p>{l[r.reference.geographyLevel]}: {lang==='es' ? place.labelEs || place.label : place.labelEn || place.label} · {l.type}: {r.reference.propertyType.label} · {l[r.transactionType]} · {l[r.propertyBasis]} · {l[r.normalizationBasis]}</p>
   <p>{l.areas}</p><p>{l.included}</p>
   <dl className="grid grid-cols-2 gap-3">
-   <div><dt>{l.subject}</dt><dd>{f(r.subjectPricePerM2)} {unit}</dd></div>
+   <div><dt>{l.subject}</dt><dd>{money(r.subjectPricePerM2)}</dd></div>
    <div><dt>{l.n}</dt><dd>{r.n} · {l.complete}</dd></div>
-   <div><dt>{l.median}</dt><dd>{f(r.distribution.median)} {unit}</dd></div>
+   <div><dt>{l.median}</dt><dd>{money(r.distribution.median)}</dd></div>
    <div><dt>{l.percentile}</dt><dd>{f(r.percentile)}</dd></div>
-   <div><dt>{l.difference}</dt><dd>{f(r.difference,true)} {unit} ({f(r.percentDifference,true)}%)</dd></div>
+   <div><dt>{l.difference}</dt><dd>{money(r.difference)} ({f(r.percentDifference,true)}%)</dd></div>
   </dl><p>{l.denominator}</p>
   <details><summary>{l.distribution}</summary>
-   <dl className="grid grid-cols-2 gap-2">{(['minimum','p10','p25','median','p75','p90','maximum','iqr'] as const).map(k=><div key={k}><dt>{k in l ? l[k as 'minimum'|'median'|'maximum'|'iqr'] : k.toUpperCase()}</dt><dd>{f(r.distribution[k])} {unit}</dd></div>)}</dl>
+   <dl className="grid grid-cols-2 gap-2">{(['minimum','p10','p25','median','p75','p90','maximum','iqr'] as const).map(k=><div key={k}><dt>{k in l ? l[k as 'minimum'|'median'|'maximum'|'iqr'] : k.toUpperCase()}</dt><dd>{money(r.distribution[k])}</dd></div>)}</dl>
    <p>{l.below}: {r.below} · {l.equal}: {r.equal} · {l.above}: {r.above}</p>
    <p>{l.interval}: {positionIntervals[r.interval]}</p>
-   {r.tail && <p>{l.tail}: P{r.tail.thresholdPercentile} = {f(r.tail.thresholdPricePerM2)} {unit}. {l.tailDifference}: {f(r.tail.difference,true)} {unit} ({f(r.tail.percentDifference,true)}%; P{r.tail.thresholdPercentile}).</p>}
+   {r.tail && <p>{l.tail}: P{r.tail.thresholdPercentile} = {money(r.tail.thresholdPricePerM2)}. {l.tailDifference}: {money(r.tail.difference)} ({f(r.tail.percentDifference,true)}%; P{r.tail.thresholdPercentile}).</p>}
    {r.constructionToLand && <p>{l.ratio}: {f(r.constructionToLand.ratio)} ({f(r.constructionToLand.constructionAreaM2)} m² / {f(r.constructionToLand.propertyAreaM2)} m²)</p>}
   </details>
+  {(!r.moneyDisplay||Object.values(r.moneyDisplay[lang]).some(v=>v.conversionUnavailable))&&<p>{lang==='es'?'Conversión de moneda no disponible para este resultado.':'Currency conversion unavailable for this result.'}</p>}
   <p>{l.date}: {r.analyticalDate}. {r.monetaryMethod==='native_crc' ? l.native : l.fx}</p>
  </div>
 }

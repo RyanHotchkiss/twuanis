@@ -5,7 +5,7 @@ const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v)
 const array=(v:any):any[]=>Array.isArray(v)?v:[]
 const at=(v:any,path:string):any=>path.split('.').filter(Boolean).reduce((a,k)=>a?.[k],v)
 const label=(v:any,language:'en'|'es')=>typeof v==='string'?v:v?.[language]??v?.label??''
-export type SynthesisView={result:any;context:any}
+export type SynthesisView={result:any;context:any;moneyDisplay?:any}
 // Adapt the existing committed wrappers without changing or enriching their evidence.
 export function synthesisView(engine:string,input:any):SynthesisView{
  const v=input?.population&&input?.result?input.result:input??{},raw=v?.result&&v.ok?v.result:v
@@ -18,7 +18,7 @@ export function synthesisView(engine:string,input:any):SynthesisView{
  if(engine==='geography'){result=v.evidence??v.geographicResult??v.result?.geographicResult??raw;context=result.definition??context}
  if(engine==='cross-dimensional')result=v.result??v
  if(engine==='position')result=v.result??v
- return {result:result??{},context}
+ return {result:result??{},context,moneyDisplay:result?.moneyDisplay??v?.moneyDisplay??input?.moneyDisplay}
 }
 // CRC display is language-independent; the referenced committed number is never mutated.
 export function formatSynthesisCRC(value:number,signed=false):string{
@@ -46,7 +46,7 @@ class Paragraph{
  money(path:string,perArea=false,nPath?:string,signed=false){
   const value=at(this.view,path);if(!finite(value))return this.t('not established','no establecido')
   const month=this.language==='es'?'/mes':'/month';const suffix=perArea?(this.population==='RENT'?'/m²'+month:'/m²'):(this.population==='RENT'?month:'')
-  const refs=[this.ref(path)];let text=formatSynthesisCRC(value,signed)+suffix
+  const refs=[this.ref(path)];let node:any=this.view,displays=this.view.moneyDisplay;for(const part of path.split('.')){node=node?.[part];if(node?.moneyDisplay)displays=node.moneyDisplay}const display=displays?.[this.language]?.[String(value)];const sign=signed&&value>0?'+':'';let text=display?`${sign}${display.primary}${suffix}${display.secondary?` (${sign}${display.secondary}${suffix})`:''}`:formatSynthesisCRC(value,signed)+suffix
   if(nPath&&finite(at(this.view,nPath))){text+=' (n='+this.number(at(this.view,nPath))+')';refs.push(this.ref(nPath))}
   this.segments.push({kind:'evidence',text,references:refs});return this
  }

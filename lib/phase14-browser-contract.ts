@@ -44,6 +44,7 @@ export type Phase14BrowserObservation = Readonly<{
 }>
 export type Phase14BrowserSuccess = Readonly<{
   state: 'complete'; contractVersion: 1
+  moneyDisplay?: Record<'en'|'es',Record<string,{primary:string;secondary:string|null;conversionUnavailable:boolean}>>
   question: Phase14BrowserQuestion
   transaction: 'sale' | 'rent'; normalization: 'land' | 'construction'; unit: 'CRC/m²' | 'CRC/m²/month'
   n: number; resultCount: number

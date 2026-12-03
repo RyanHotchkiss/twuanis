@@ -16,6 +16,6 @@ export type Fx = {baseCurrency:'USD';quoteCurrency:'CRC';rate:number;rateType:'r
 export type Result = {schemaVersion:1;engine:typeof ENGINE;question:Question;questionIdentity:string;labels:Record<string,Label>;
   outcome:'complete'|'empty_market'|'no_eligible_prices';marketPopulation:number;askingPricePopulation:number;
   exclusions:{missingAmount:number;invalidAmount:number;unsupportedCurrency:number};currency:'CRC';unit:'total_asking_price'|'monthly_asking_price';
-  analyticalDate:string;fx:Fx|null;methodology:'linear_interpolation_n_minus_1_p';statistics:Statistics;
-  subjectAnalyticalPrice?:number|null;completeness:{complete:true;snapshotGuaranteed:false}}
+  analyticalDate:string;fx:Fx|null;presentationFx?:Fx|null;methodology:'linear_interpolation_n_minus_1_p';statistics:Statistics;
+  subjectAnalyticalPrice?:number|null;moneyDisplay?:Record<'en'|'es',Record<string,{primary:string;secondary:string|null;conversionUnavailable:boolean}>>;completeness:{complete:true;snapshotGuaranteed:false}}
 export type Response = {ok:true;result:Result}|{ok:false;code:'invalid_question'|'execution_failed'}

@@ -8,16 +8,18 @@ import { positionNumber } from '@/lib/price-meter-property-position-presentation
 const types=['bedrooms','bathrooms','parking','year_built','utility','environment','terrain','accessibility','legal_status']
 export function ContextCard({item,lang}:{item:ContextItemDTO;lang:'en'|'es'}) {
  const l=contextText[lang],f=(n:number|null)=>positionNumber(n,lang),label=(k:string)=>contextLabel(k,lang)
+ const money=(v:number|null)=>{if(v===null)return '—';const d=item.moneyDisplay?.[lang]?.[String(v)],unit=item.universe?.transactionType==='rent'?(lang==='es'?'/m²/mes':'/m²/month'):'/m²';return d?<>{d.primary}{unit}{d.secondary&&<> <small>({d.secondary}{unit})</small></>}</>:<>{f(v)} CRC{unit}</>}
  return <article className="my-4 rounded border p-4">
   <h4 className="font-semibold">{item.index+1}. {item.phase===7?l.geographic:item.phase===8?l.size:item.phase===9?l.ratio:l.characteristic} · {label(item.state)}</h4>
   {item.reason&&<p>{label(item.reason)}</p>}
   {item.universe&&<p>{item.universe.unit} · {item.universe.analyticalDate} · {item.universe.monetaryMethod==='native_crc'?l.native:l.bccr}</p>}
   {item.populations.map(p=><div key={p.key} className="my-2 text-sm"><p>{l.population} {p.key}: {p.geography.label} · {l.propertyType}: {p.propertyType.label} · n = {f(p.n)} · {l.represented}: {f(p.representedN)} · {l.subject}: {p.subjectIncluded===null?l.unknown:p.subjectIncluded?l.yes:l.no}</p><p>{l.propertyArea}: {p.propertyArea==='unconstrained'?l.unconstrained:p.propertyArea} · {l.constructionArea}: {p.constructionArea==='unconstrained'?l.unconstrained:p.constructionArea}{p.constructionLand?' · '+l.constructionLand+': '+p.constructionLand:''}</p>{p.characteristics.map(t=><span key={t.id}>{label(t.type)}: {t.label}; </span>)}</div>)}
-  <dl className="grid grid-cols-2 gap-2">{item.metrics.map(m=><div key={m.key}><dt>{label(m.key)}</dt><dd>{f(m.value)} {m.unit}{m.reason?' · '+label(m.reason):''}</dd></div>)}</dl>
+  <dl className="grid grid-cols-2 gap-2">{item.metrics.map(m=><div key={m.key}><dt>{label(m.key)}</dt><dd>{m.unit.includes('CRC')?money(m.value):<>{f(m.value)} {m.unit}</>}{m.reason?' · '+label(m.reason):''}</dd></div>)}</dl>
+  {item.moneyDisplay&&Object.values(item.moneyDisplay[lang]).some(v=>v.conversionUnavailable)&&<p>{lang==='es'?'Conversión de moneda no disponible.':'Currency conversion unavailable.'}</p>}
   {!!item.groups.length&&<details><summary>{l.details}</summary>{item.groups.map(g=><div key={g.key} className="my-3 border-t pt-2">
    <p>{g.label} · n = {g.n} · {l.subject}: {g.subjectIncluded?l.yes:l.no}{g.rank!==null?' · '+l.rank+': '+g.rank:''}{g.coordinate!==null?' · '+l.coordinate+': '+f(g.coordinate)+(item.phase===8?' m²':''):''}</p>
-   <p>{Object.entries(g.distribution).filter(([k])=>item.phase!==8||k==='median').map(([k,v])=>label(k)+': '+f(v)).join(' · ')}</p>
-   {g.difference!==null&&<p>{l.difference}: {positionNumber(g.difference,lang,true)} · {l.percentage}: {positionNumber(g.percentDifference,lang,true)}%</p>}
+   <p>{Object.entries(g.distribution).filter(([k])=>item.phase!==8||k==='median').map(([k,v],index)=><span key={k}>{index>0?' · ':''}{label(k)}: {money(v)}</span>)}</p>
+   {g.difference!==null&&<p>{l.difference}: {money(g.difference)} · {l.percentage}: {positionNumber(g.percentDifference,lang,true)}%</p>}
    {g.percentageReference&&<p>{l.denominator}: {g.percentageReference.startsWith('lower_ratio_cohort:')?(lang==='en'?'Lower ratio cohort ':'Cohorte de relación inferior ')+g.percentageReference.split(':')[1]:label(g.percentageReference)}</p>}
   </div>)}</details>}
  </article>

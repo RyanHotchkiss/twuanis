@@ -9,18 +9,20 @@ import styles from './Phase14Discovery.module.css'
 export type QuestionLabels = { en: string[]; es: string[] }
 export function Phase14Distribution({ result, language }: { result: Phase14BrowserSuccess; language: Language }) {
   const es=language==='es', d=result.distribution
+  const money=(n:number)=>{const d=result.moneyDisplay?.[language]?.[String(n)],unit=result.transaction==='rent'?(es?'/m²/mes':'/m²/month'):'/m²';return d?<>{d.primary}{unit}{d.secondary&&<> <small>({d.secondary}{unit})</small></>}</>:<>{n.toLocaleString(es?'es-CR':'en-US')} CRC{unit}</>}
   const stats=[['minimum',es?'Mínimo':'Minimum'],['p10','P10'],['p25','P25'],['median',es?'Mediana':'Median'],['average',es?'Promedio':'Average'],['p75','P75'],['p90','P90'],['maximum',es?'Máximo':'Maximum'],['iqr',es?'Rango intercuartílico':'Interquartile range']] as const
   const marks=['minimum','p10','p25','median','p75','p90','maximum'] as const
   return <section aria-label={es?'Distribución':'Distribution'}><h3>{es?'Distribución':'Distribution'}</h3>
     {d.state==='empty'?<p>{es?'No hay distribución establecida para una población vacía.':'No distribution is established for an empty population.'}</p>:<>
-      <p>{result.unit} · n = {result.n.toLocaleString(language)}</p>
+      {(!result.moneyDisplay||Object.values(result.moneyDisplay[language]).some(x=>x.conversionUnavailable))&&<p>{es?'Conversión de moneda no disponible para este resultado.':'Currency conversion unavailable for this result.'}</p>}
+      <p>{es?'Por m²':'Per m²'} · n = {result.n.toLocaleString(language)}</p>
       <div className={styles.distribution} role="img" aria-label={es?'Marcadores de cuantiles; valores exactos debajo.':'Quantile markers; exact values below.'}>
         <div className={styles.axis}/>{marks.map(key=>{
           const span=d.maximum!-d.minimum!, left=span===0?50:100*(d[key]!-d.minimum!)/span
-          return <span key={key} className={key==='median'?styles.median:styles.marker} style={{left:`${left}%`}} title={`${stats.find(([id])=>id===key)![1]}: ${d[key]}`}/>
+          return <span key={key} className={key==='median'?styles.median:styles.marker} style={{left:`${left}%`}} title={`${stats.find(([id])=>id===key)![1]}: ${result.moneyDisplay?.[language]?.[String(d[key])]?.primary??d[key]}${result.moneyDisplay?.[language]?.[String(d[key])]?.secondary?` (${result.moneyDisplay[language][String(d[key])].secondary})`:''}`}/>
         })}
       </div>
-      <dl className={styles.stats}>{stats.map(([key,label])=><div key={key}><dt>{label}</dt><dd><strong>{new Intl.NumberFormat(language==='es'?'es-CR':'en-US',{maximumSignificantDigits:16}).format(d[key]!)}</strong></dd></div>)}</dl>
+      <dl className={styles.stats}>{stats.map(([key,label])=><div key={key}><dt>{label}</dt><dd><strong>{money(d[key]!)}</strong></dd></div>)}</dl>
     </>}
   </section>
 }
@@ -37,6 +39,7 @@ export default function Phase14Results({ result, listings, labels, language }: {
   const shown=columns.filter(c=>c.id==='title'||visible.has(c.id))
   const selected=columns.find(c=>c.id===sort.column)!
   const changeSort=(next:Sort)=>{setSort(next);setPage(1)}
+  const formatted=(column:typeof columns[number],row:typeof rows[number])=>{const value=column.value(row);const monetary=['pricePerM2','differenceFromMedian','tailThreshold','tailDifference'].includes(column.id);const d=column.id==='price'?row.listing?.priceDisplay?.[language]:monetary&&typeof value==='number'?result.moneyDisplay?.[language]?.[String(value)]:null;const unit=monetary?(result.transaction==='rent'?(es?'/m²/mes':'/m²/month'):'/m²'):'';return d?<>{d.primary}{unit}{d.secondary&&<> <small>({d.secondary}{unit})</small></>}{d.conversionUnavailable&&<> <small>({es?'Conversión no disponible':'Conversion unavailable'})</small></>}</>:monetary&&value!==null?<>{formatValue(column,row,language)} CRC{unit}</>:formatValue(column,row,language)}
   return <div className={styles.results}>
     <section><h3>{es?'Pregunta de mercado':'Market Question'}</h3><ul>{labels[language].map((label,i)=><li key={i}>{label}</li>)}</ul></section>
     <section><h3>{es?'Población analítica':'Analytical Population'}: n = {result.n.toLocaleString(language)}</h3>
@@ -46,7 +49,7 @@ export default function Phase14Results({ result, listings, labels, language }: {
     <Phase14Distribution result={result} language={language}/>
     <section><h3>{es?'Anuncios en la población analítica':'Listings in Analytical Population'}</h3>
     {result.n>0&&<>
-      <p>{result.unit} · {es?'— = no disponible o no aplicable; el precio anunciado conserva su moneda original.':'— = unavailable or not applicable; listing price retains its original currency.'}</p>
+      <p>{es?'— = no disponible o no aplicable.':'— = unavailable or not applicable.'}</p>
       {rows.some(r=>!r.listing)&&<p>{es?'Algunos detalles de anuncios no están disponibles. Los resultados analíticos se conservan.':'Some listing details are unavailable. Analytical results are retained.'}</p>}
       <div className={styles.controls}>
         <label>{es?'Ordenar por':'Sort by'}<select value={sort.column} onChange={e=>changeSort({column:e.target.value,direction:'asc'})}>{columns.filter(c=>c.sortable).map(c=><option key={c.id} value={c.id}>{c[language]}</option>)}</select></label>
@@ -57,16 +60,16 @@ export default function Phase14Results({ result, listings, labels, language }: {
       <p aria-live="polite">{es?'Orden actual':'Current sort'}: {selected[language]} · {sort.direction==='asc'?(es?'ascendente':'ascending'):(es?'descendente':'descending')}{!visible.has(sort.column)?(es?' (columna oculta)':' (column hidden)'):''}</p>
       <p className={styles.swipe}>{es?'Desliza horizontalmente para ver más columnas.':'Swipe horizontally to see more columns.'}</p>
       <div className={styles.scroll} tabIndex={0} role="region" aria-label={es?'Tabla de población analítica, desplazable horizontalmente':'Analytical population table, horizontally scrollable'}>
-        <table><caption className={styles.sr}>{es?'Anuncios en la población analítica':'Listings in Analytical Population'} · {result.unit}</caption>
+        <table><caption className={styles.sr}>{es?'Anuncios en la población analítica':'Listings in Analytical Population'} · {es?'por m²':'per m²'}</caption>
           <thead><tr>{shown.map(c=><th key={c.id} scope="col" className={c.id==='title'?styles.property:c.id==='price'?styles.priceColumn:undefined} aria-sort={c.sortable?(sort.column===c.id?(sort.direction==='asc'?'ascending':'descending'):'none'):undefined}>
             {c.sortable?<button type="button" onClick={()=>changeSort({column:c.id,direction:sort.column===c.id&&sort.direction==='asc'?'desc':'asc'})}>{c[language]}{sort.column===c.id?(sort.direction==='asc'?' ↑':' ↓'):''}</button>:c[language]}
           </th>)}</tr></thead>
           <tbody>{paged.map(row=><tr key={row.analysis.listingId}>{shown.map(c=>c.id==='title'?<th scope="row" className={styles.property} key={c.id}>
             <a href={population==='BANK'?bankListingHref(row.analysis.listingId,language):listingHref(row.analysis.listingId,result.transaction,language)} className={styles.propertyLink}>
               {row.listing?.thumbnail&&<img src={row.listing.thumbnail} width={56} height={42} loading="lazy" alt=""/>}
-              <div><span>{row.listing?.title||(es?'Ver anuncio':'View listing')}</span>{visible.has('price')&&<small className={styles.mobilePrice}>{formatValue(columns[1],row,language)}</small>}</div>
+              <div><span>{row.listing?.title||(es?'Ver anuncio':'View listing')}</span>{visible.has('price')&&<small className={styles.mobilePrice}>{formatted(columns[1],row)}</small>}</div>
             </a>
-          </th>:<td key={c.id} className={c.id==='price'?styles.priceColumn:undefined}>{formatValue(c,row,language)}{c.id==='tailThreshold'&&row.analysis.strictTail?` (P${row.analysis.strictTail.thresholdPercentile})`:''}</td>)}</tr>)}</tbody>
+          </th>:<td key={c.id} className={c.id==='price'?styles.priceColumn:undefined}>{formatted(c,row)}{c.id==='tailThreshold'&&row.analysis.strictTail?` (P${row.analysis.strictTail.thresholdPercentile})`:''}</td>)}</tr>)}</tbody>
         </table>
       </div>
       <nav className={styles.pagination} aria-label={es?'Paginación de anuncios':'Listing pagination'}>

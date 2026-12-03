@@ -1,4 +1,5 @@
 'use server'
+import {analyticalMoneyDisplay} from '@/lib/dual-currency-presentation'
 import {authorizePriceMeterIntelligenceExecution} from '@/lib/price-meter-authorization'
 import {getExplorerOptions} from '@/lib/explorer-options-engine'
 import {parsePriceMeterComparisonRequest} from '@/lib/price-meter-comparison-request-parser'
@@ -44,5 +45,6 @@ export async function executePriceMeterCohortComparison(input:unknown,language:'
  return {request:analysis.request,analyticalIdentity:analysis.analyticalIdentity,
   fx:analysis.fxIdentity,
   geography:{A:geography('a'),B:geography('b')},
-  evidence:analysis.comparison.evidence,medianDifference:analysis.comparison.medianDifference}
+  evidence:analysis.comparison.evidence,medianDifference:analysis.comparison.medianDifference,
+  moneyDisplay:analyticalMoneyDisplay([analysis.comparison.medianDifference.cohortAMedian,analysis.comparison.medianDifference.cohortBMedian,analysis.comparison.medianDifference.absoluteDifference,Math.max(analysis.comparison.medianDifference.cohortAMedian??0,analysis.comparison.medianDifference.cohortBMedian??0,1)*1.1],analysis.fxIdentity?.rate??null)}
 }

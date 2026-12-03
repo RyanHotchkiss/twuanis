@@ -5,6 +5,7 @@ export type Phase14ApplicationRequest = { request: Phase14CommitInput; normaliza
 export type Phase14ListingPresentation = Readonly<{
   listingId: string; title: string | null; thumbnail: string | null
   price: number | null; currency: 'CRC' | 'USD' | null
+  priceDisplay?: Record<'en'|'es',{primary:string;secondary:string|null;conversionUnavailable:boolean}|null> | null
   propertyArea: number | null; constructionArea: number | null
   bedrooms: number | null; bathrooms: number | null; parking: number | null; yearBuilt: number | null
   province: string | null; canton: string | null; district: string | null

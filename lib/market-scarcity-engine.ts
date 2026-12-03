@@ -9,7 +9,11 @@ import { countMarketNumericalSurvivors } from './canonical-market-acquisition'
 // No Rare Configuration Discovery, powerset, weighting, or scarcity score executes.
 export async function getMarketScarcity(filters:Record<string,string|undefined>,language:'en'|'es'='en'){
  await authorizePreviouslyPublicCapability('cap-property-configuration-frequency')
+ return calculateMarketScarcity(filters,language)
+}
 
+// Server-only calculation; public callers must bind an actual published listing.
+export async function calculateMarketScarcity(filters:Record<string,string|undefined>,language:'en'|'es'='en'){
   const resolved=await resolveCanonicalMarketRequest(filters,language)
   // Numerical options are alternatives within each dimension; selected dimensions
   // and all semantic requirements remain joint. Preserve Year/Road binding.
