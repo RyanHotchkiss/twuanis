@@ -33,9 +33,10 @@ export async function runListingLens(request:Request){
   if(error instanceof PackageCapabilityDenied)return {state:'access_required' as const}
   if(error instanceof QuestionUnavailable){
    const room=error.message==='ROOM_CONSTRAINT_NOT_APPLICABLE'
+   const price=error.message==='VALID_ASKING_PRICE_REQUIRED'
    const geography=error.message==='Exact canton and property type are required.'||error.message==='Exact canton and property type required'
-   const reason=room?(request.language==='es'?'Esta propiedad está clasificada como terreno u otro tipo sin filtros de habitaciones/baños. La evidencia canónica de habitaciones/baños se conserva, pero esta pregunta no puede ejecutarse sin eliminar esas restricciones.':'This property is classified as Land or another type without Bedroom/Bathroom filters. Its canonical room evidence is preserved, but this question cannot run without removing those constraints.'):geography?(request.language==='es'?'Se requieren un cantón canónico exacto y un tipo de propiedad.':'An exact canonical canton and property type are required.'):error.message
-   return {state:'undefined' as const,reason,reasonLanguage:room||geography?request.language:'en' as const}
+   const reason=room?(request.language==='es'?'Esta propiedad está clasificada como terreno u otro tipo sin filtros de habitaciones/baños. La evidencia canónica de habitaciones/baños se conserva, pero esta pregunta no puede ejecutarse sin eliminar esas restricciones.':'This property is classified as Land or another type without Bedroom/Bathroom filters. Its canonical room evidence is preserved, but this question cannot run without removing those constraints.'):price?(request.language==='es'?'Se requiere un precio de oferta válido en CRC o USD.':'A valid asking price in CRC or USD is required.'):geography?(request.language==='es'?'Se requieren un cantón canónico exacto y un tipo de propiedad.':'An exact canonical canton and property type are required.'):error.message
+   return {state:'undefined' as const,reason,reasonLanguage:room||price||geography?request.language:'en' as const}
   }
   return {state:'error' as const}
  }

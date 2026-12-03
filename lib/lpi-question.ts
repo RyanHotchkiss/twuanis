@@ -10,24 +10,29 @@ import {tokenCreationInput} from './token-canonical-creation'
 import {resolveListingOriginalMonetaryValue} from './listing-monetary-value'
 import {QuestionUnavailable,draftSnapshot,type Context,type Question,type Lens} from './lpi-contract'
 const semantics=['property_type','utility','environment','terrain','accessibility','legal_status']
+// Listing facts become automatic question constraints only when applicable.
+// This does not modify canonical evidence or customer-selected market filters.
+function applicableAutomaticFact(dimension:string,propertyType:string){
+ return !['bedrooms','bathrooms'].includes(dimension)||hasRoomEligiblePropertyType([propertyType])
+}
 export function evidenceQuestion(e:CanonicalEvidence,transaction:'sale'|'rent',revision:string):Question {
  const district=e.geography.find(g=>g.term_type==='district')?.official_code
+ const province=e.geography.find(g=>g.term_type==='province')?.official_code
  const canton=e.geography.find(g=>g.term_type==='canton')?.official_code
  const types=e.selections.filter(s=>s.dimension==='property_type')
- if(!canton||!/^\d{3}$/.test(canton)||district&&!/^\d{5}$/.test(district)||types.length!==1)throw new QuestionUnavailable('Exact canton and property type are required.')
+ if(!province||!/^\d$/.test(province)||!canton||!/^\d{3}$/.test(canton)||district&&!/^\d{5}$/.test(district)||types.length!==1)throw new QuestionUnavailable('Exact canton and property type are required.')
  const geography=district?{level:'district' as const,officialCode:district}:{level:'canton' as const,officialCode:canton}
- const filters:Record<string,string>={transaction_type:transaction,[geography.level]:geography.officialCode,property_type:types[0].ontology_term_id}
+ const filters:Record<string,string>={transaction_type:transaction,province,canton,...(district?{district}:{}),property_type:types[0].ontology_term_id}
  for(const dimension of semantics.filter(k=>k!=='property_type')){const ids=e.selections.filter(s=>s.dimension===dimension).map(s=>s.ontology_term_id);if(ids.length)filters[dimension]=ids.join(',')}
  const unsupported:string[]=[]
- for(const f of e.facts){if(f.dimension==='bathrooms'){const c=bathroomFactConstraint(f);if(c)filters.bathrooms=encodeBathroomSelection([c]);else unsupported.push(f.dimension);continue}if(f.kind==='category'&&['bedrooms','bathrooms','parking'].includes(f.dimension)&&f.category_term_id)filters[f.dimension]=f.category_term_id;else unsupported.push(f.dimension)}
+ for(const f of e.facts){if(!applicableAutomaticFact(f.dimension,types[0].ontology_term_id))continue;if(f.dimension==='bathrooms'){const c=bathroomFactConstraint(f);if(c)filters.bathrooms=encodeBathroomSelection([c]);else unsupported.push(f.dimension);continue}if(f.kind==='category'&&['bedrooms','bathrooms','parking'].includes(f.dimension)&&f.category_term_id)filters[f.dimension]=f.category_term_id;else unsupported.push(f.dimension)}
  return {transaction,geography,propertyType:types[0].ontology_term_id,filters,revision,amount:null,currency:null,unsupported}
 }
 export function requireLensQuestion(q:Question,lens:Lens){
  if(lens==='matching'||lens==='frequency'){
-  // Validate the same explicit property-type boundary as the canonical engine.
-  // Preserve the supplied room evidence; never drop it to broaden the question.
+  // Retain the engine's guard for constraints supplied explicitly by a caller.
   if((q.filters.bedrooms||q.filters.bathrooms)&&!hasRoomEligiblePropertyType([q.propertyType]))throw new QuestionUnavailable('ROOM_CONSTRAINT_NOT_APPLICABLE')
-  if(Object.keys(q.filters).length<=3)throw new QuestionUnavailable('At least one supported canonical characteristic is required.')
+  if(!['sale','rent'].includes(q.transaction)||q.amount===null||!Number.isFinite(q.amount)||q.amount<=0||!['CRC','USD'].includes(q.currency??''))throw new QuestionUnavailable('VALID_ASKING_PRICE_REQUIRED')
  }
  if(lens==='position'&&!q.listingId)throw new QuestionUnavailable('A published canonical identity and exact eligible normalization area are required.')
  return q
@@ -49,12 +54,12 @@ export async function bindQuestion(context:Context):Promise<Question>{
  if(context.kind!=='draft'||!['sale','rent'].includes(context.transaction))throw new QuestionUnavailable('Invalid draft')
  const input: Record<string,any>=await tokenCreationInput(supabaseAdmin,{...draftSnapshot(context.draft),transaction_type:context.transaction},'')
  const geo=input.geography??{},s=input.semantics??{},facts=input.facts??{}
- if(!geo.canton||s.property_type?.length!==1)throw new QuestionUnavailable('Exact canton and property type required')
+ if(!geo.province||!geo.canton||s.property_type?.length!==1)throw new QuestionUnavailable('Exact canton and property type required')
  const geography=geo.district?{level:'district' as const,officialCode:geo.district}:{level:'canton' as const,officialCode:geo.canton}
- const filters:Record<string,string>={transaction_type:context.transaction,[geography.level]:geography.officialCode,property_type:s.property_type[0]}
+ const filters:Record<string,string>={transaction_type:context.transaction,province:geo.province,canton:geo.canton,...(geo.district?{district:geo.district}:{}),property_type:s.property_type[0]}
  for(const key of semantics.filter(k=>k!=='property_type'))if(s[key]?.length)filters[key]=s[key].join(',')
  const unsupported:string[]=[]
- for(const [key,value] of Object.entries(facts)){const f=value as {kind:string;term?:string;value?:string;lower?:string|null;upper?:string|null;lower_inclusive?:boolean;upper_inclusive?:boolean};if(f.kind==='clear')continue;if(key==='bathrooms'){const c=validateBathroomConstraint(f.kind==='exact'?{kind:'exact',value:f.value}:f.kind==='category'?{kind:'category',termId:f.term}:{kind:'interval',lower:f.lower,upper:f.upper,lowerInclusive:f.lower_inclusive,upperInclusive:f.upper_inclusive});filters.bathrooms=encodeBathroomSelection([c]);continue}if(f.kind==='category'&&['bedrooms','bathrooms','parking'].includes(key)&&f.term)filters[key]=f.term;else unsupported.push(key)}
+ for(const [key,value] of Object.entries(facts)){if(!applicableAutomaticFact(key,s.property_type[0]))continue;const f=value as {kind:string;term?:string;value?:string;lower?:string|null;upper?:string|null;lower_inclusive?:boolean;upper_inclusive?:boolean};if(f.kind==='clear')continue;if(key==='bathrooms'){const c=validateBathroomConstraint(f.kind==='exact'?{kind:'exact',value:f.value}:f.kind==='category'?{kind:'category',termId:f.term}:{kind:'interval',lower:f.lower,upper:f.upper,lowerInclusive:f.lower_inclusive,upperInclusive:f.upper_inclusive});filters.bathrooms=encodeBathroomSelection([c]);continue}if(f.kind==='category'&&['bedrooms','bathrooms','parking'].includes(key)&&f.term)filters[key]=f.term;else unsupported.push(key)}
  return {transaction:context.transaction,geography,propertyType:s.property_type[0],filters,revision:JSON.stringify({geography:geo,semantics:s,facts,measurements:input.measurements}),amount:Number(input.money?.amount)>0?Number(input.money.amount):null,currency:input.money?.currency??null,unsupported}
 }
 export async function readRevision(id:string){const {data,error}=await supabaseAdmin.from('listings').select('canonical_revision::text,listing_status').eq('id',id).maybeSingle();if(error||!data||data.listing_status!=='active')throw new QuestionUnavailable('Property no longer published');return String(data.canonical_revision)}
