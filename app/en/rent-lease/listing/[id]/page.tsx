@@ -1,3 +1,4 @@
+import PublicBreadcrumbs from '@/app/components/PublicBreadcrumbs'
 import ListingAskingPrice from '@/app/components/property-detail/ListingAskingPrice'
 import PublicListingMarketWorkspaceServer from '@/app/components/property-detail/PublicListingMarketWorkspaceServer'
 import PublicListingMarketSummary from '@/app/components/property-detail/PublicListingMarketSummary'
@@ -158,6 +159,7 @@ return (
       color: 'var(--foreground)',
       padding: '2rem'
     }}>
+{data.transaction_type==='rent'&&<PublicBreadcrumbs language="en" items={[{name:'Home',url:'/en'},{name:'For Rent',url:'/en/rent-lease'},{name:listing.title||'Property',url:'/en/rent-lease/listing/'+listing.id}]}/>}
 
       {/* TOP BAR */}
       <div style={{

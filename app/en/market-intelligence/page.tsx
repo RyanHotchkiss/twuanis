@@ -1,3 +1,4 @@
+import PublicBreadcrumbs from '@/app/components/PublicBreadcrumbs'
 import {readHubPackageAccess} from '@/lib/intelligence-hub-access'
 import {hubEngineIdentity} from '@/app/components/intelligence-hub-navigation'
 import { readAskingPriceCatalog } from '@/lib/asking-price-data'
@@ -20,6 +21,8 @@ type PageProps = {
     >
 }
 
+
+export const metadata = { title: "Costa Rica Real Estate Algorithms | Twuanis", description: "Explore analytical tools for Costa Rica real estate asking prices and property markets.", alternates: { canonical: 'https://twuanis.com/en/market-intelligence', languages: { en: 'https://twuanis.com/en/market-intelligence', es: 'https://twuanis.com/es/inteligencia-de-mercado' } } }
 
 export default async function MarketIntelligencePage({
   searchParams
@@ -53,6 +56,7 @@ if (typeof params.__ppm2trace === 'string') {
   return (
     <main className="mobile-page-fit" style={main}>
       <TopBar mobileFit />
+      <PublicBreadcrumbs language="en" items={[{name:'Home',url:'/en'},{name:'Algorithms',url:'/en/market-intelligence'}]}/>
 
 
       <section style={hero}>

@@ -45,6 +45,7 @@ export function buildHomePageSchema({
     '@id': 'https://twuanis.com/#website',
 
     name: 'Twuanis',
+    publisher: {'@id':'https://twuanis.com/#organization'},
 
     url:
       lang === 'en'
@@ -57,22 +58,12 @@ export function buildHomePageSchema({
     '@id': 'https://twuanis.com/#organization',
 
     name: 'Twuanis',
-
+    logo: 'https://twuanis.com/images/black-20S-logo.svg',
+    email: 'soporte@twuanis.com',
+    description: lang === 'es' ? 'Plataforma de propiedades e inteligencia inmobiliaria de Costa Rica.' : 'Costa Rica property and real estate market intelligence platform.',
     url: 'https://twuanis.com'
   }
 
-    const realEstateAgentSchema = {
-    '@context': 'https://schema.org',
-    '@type': 'RealEstateAgent',
-    '@id': 'https://twuanis.com/#real-estate-agent',
-
-    name: 'Twuanis',
-
-    areaServed: {
-      '@id':
-        'https://twuanis.com/id/country/costa-rica'
-    }
-  }
     const collectionPageSchema = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',

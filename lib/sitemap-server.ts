@@ -26,7 +26,7 @@ export function sitemapIndexXml(urls: string[]) {
   return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(url => `<sitemap><loc>${escapeXml(url)}</loc></sitemap>`).join('')}</sitemapindex>`
 }
 
-const page = (url: string, priority: number): SitemapEntry => ({ url: `${SITE_URL}${url}`, lastModified: new Date(), changeFrequency: 'weekly', priority })
+const page = (url: string, priority: number): SitemapEntry => ({ url: `${SITE_URL}${url}`, changeFrequency: 'weekly', priority })
 
 export async function listingSitemapEntries(transaction: SitemapTransaction, language: SitemapLanguage) {
   if (isStagingApplication()) return []
@@ -42,8 +42,8 @@ export async function listingSitemapEntries(transaction: SitemapTransaction, lan
 export async function pageSitemapEntries(language: SitemapLanguage) {
   if (isStagingApplication()) return []
   const localized = language === 'en'
-    ? [page('', 1), page('/en', 0.8), page('/en/buy', 0.8), page('/en/rent-lease', 0.8)]
-    : [page('/es', 0.8), page('/es/comprar', 0.8), page('/es/alquilar-arrendar', 0.8)]
+    ? [page('/en', 1), page('/en/buy', 0.8), page('/en/rent-lease', 0.8), page('/en/market-intelligence', 0.8), page('/en/market-intelligence/packages', 0.7)]
+    : [page('/es', 1), page('/es/comprar', 0.8), page('/es/alquilar-arrendar', 0.8), page('/es/inteligencia-de-mercado', 0.8), page('/es/inteligencia-de-mercado/paquetes', 0.7)]
 
   const { data: terms, error } = await supabaseAdmin.from('ontology_terms').select('term_type, slug, slug_en')
   if (error) throw new Error(`Sitemap ontology error: ${error.message}`)
@@ -55,7 +55,7 @@ export async function pageSitemapEntries(language: SitemapLanguage) {
   }) : []
   const knowledge = await knowledgeSitemapEntries()
   const knowledgeUrls = knowledge.filter(entry => new URL(entry.url).pathname.startsWith(`/${language}/`)).map(entry => ({ url: entry.url, lastModified: entry.lastModified ? new Date(entry.lastModified) : undefined, changeFrequency: entry.changeFrequency, priority: entry.priority }))
-  return [...localized, ...entityUrls, ...knowledgeUrls]
+  return [...new Map([...localized, ...entityUrls, ...knowledgeUrls].map(entry=>[entry.url,entry])).values()]
 }
 
 export const sitemapPart = <T>(entries: T[], part: number) => entries.slice((part - 1) * SITEMAP_URL_LIMIT, part * SITEMAP_URL_LIMIT)

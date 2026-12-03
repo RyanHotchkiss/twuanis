@@ -1,3 +1,4 @@
+import PublicBreadcrumbs from '@/app/components/PublicBreadcrumbs'
 import ListingAskingPrice from '@/app/components/property-detail/ListingAskingPrice'
 import PublicListingMarketWorkspaceServer from '@/app/components/property-detail/PublicListingMarketWorkspaceServer'
 import PublicListingMarketSummary from '@/app/components/property-detail/PublicListingMarketSummary'
@@ -178,6 +179,7 @@ return (
         padding: '2rem'
       }}
     >
+{data.transaction_type==='sale'&&<PublicBreadcrumbs language="es" items={[{name:'Inicio',url:'/es'},{name:'En venta',url:'/es/comprar'},{name:listing.title||'Propiedad',url:'/es/comprar/anuncio/'+listing.id}]}/>}
 
 <TopBar />
 
