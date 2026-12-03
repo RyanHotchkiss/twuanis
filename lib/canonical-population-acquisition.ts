@@ -58,10 +58,10 @@ function matchesScope(terms:any[],r:AcquisitionRequest){
  return Object.entries(r.geography).every(([type,id])=>id===null||terms.some(t=>t.term_type===type&&t.id===id))&&terms.some(t=>t.term_type==='property_type'&&t.id===r.propertyType)
 }
 function geography(terms:any[]):CanonicalEvidence['geography']{
- const geo=terms.filter(t=>['province','canton','district'].includes(t.term_type));if(geo.length!==3)fail()
+ const geo=terms.filter(t=>['province','canton','district'].includes(t.term_type));if(geo.length<2||geo.length>3||new Set(geo.map(t=>t.term_type)).size!==geo.length)fail()
  const p=geo.find(t=>t.term_type==='province'),c=geo.find(t=>t.term_type==='canton'),d=geo.find(t=>t.term_type==='district')
  for(const t of geo)validateGeographicRow(t,t.term_type)
- if(p.parent_id!=='9'||c.parent_id!==p.id||d.parent_id!==c.id||c.official_code.slice(0,1)!==p.official_code||d.official_code.slice(0,3)!==c.official_code)fail()
+ if(!p||!c||p.parent_id!=='9'||c.parent_id!==p.id||c.official_code.slice(0,1)!==p.official_code||d&&(d.parent_id!==c.id||d.official_code.slice(0,3)!==c.official_code))fail()
  return geo
 }
 // Pure eligibility reduction. It neither acquires evidence nor grants rights.
@@ -74,7 +74,7 @@ export function reduceCanonicalBankObservation(raw:any,r:AcquisitionRequest,atTi
  if(raw.population!=='BANK')deny('POPULATION_IDENTITY_MISMATCH')
  const f=raw.financial
  const validPrice=!!f&&uuid.test(f.id||'')&&uuid.test(f.eventId||'')&&uuid.test(f.observationId||'')&&f.kind==='SELLING_PRICE'&&f.status==='VALID'&&f.selectionValid===true&&positive(f.amount)&&['CRC','USD'].includes(f.currency)&&f.sourceId===raw.sourceId&&f.offeringId===raw.offeringId&&!!f.fieldPath&&Number.isInteger(f.ordinal)&&/^[1-9]\d*$/.test(f.eventRevision||'')
- if(needsPrice&&(!f||!uuid.test(f.id||'')||!uuid.test(f.eventId||'')||!uuid.test(f.observationId||'')||f.kind!=='SELLING_PRICE'||f.status!=='VALID'||f.selectionValid!==true||!positive(f.amount)||!['CRC','USD'].includes(f.currency)||f.sourceId!==raw.sourceId||f.offeringId!==raw.offeringId||!f.fieldPath||!Number.isInteger(f.ordinal)||!/^[1-9]\d*$/.test(f.eventRevision||'')))deny('ELIGIBLE_SELLING_PRICE_REQUIRED')
+ if(!f||!uuid.test(f.id||'')||!uuid.test(f.eventId||'')||!uuid.test(f.observationId||'')||f.kind!=='SELLING_PRICE'||f.status!=='VALID'||f.selectionValid!==true||!positive(f.amount)||!['CRC','USD'].includes(f.currency)||f.sourceId!==raw.sourceId||f.offeringId!==raw.offeringId||!f.fieldPath||!Number.isInteger(f.ordinal)||!/^[1-9]\d*$/.test(f.eventRevision||''))deny('ELIGIBLE_SELLING_PRICE_REQUIRED')
  const tx=raw.transactionEvidence
  // DIRECT_SALE is the existing canonical disposal mechanism; require its exact
  // independently retained advertisement transaction too. Auction/unknown fail closed.

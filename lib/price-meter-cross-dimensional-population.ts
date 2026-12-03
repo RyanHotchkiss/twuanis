@@ -204,7 +204,8 @@ function resolveGeographicSecondaryIdentity({
       'province'
   ) {
     if (
-      !province
+      !province ||
+      !canton
     ) {
       return null
     }

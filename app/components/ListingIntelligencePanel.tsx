@@ -55,7 +55,7 @@ export default function ListingIntelligencePanel({context,language}:{context:Con
  async function paid(order:string,account:string){const original=pending.current;if(!original||original.key!==current.current)return false;if(!await verifyListingPurchase(order,original.request,account))return false;const lens=await intent.current.consume(original.key,account,()=>verifyListingPurchase(order,original.request,account));if(!lens||pending.current!==original||current.current!==original.key)return false;pending.current=null;setCheckout(null);await run(lens,original.request);return true}
  return <section className={styles.panel} aria-label={es?'Inteligencia de la propiedad':'Property intelligence'}>
  <h2>{es?'Inteligencia de la propiedad':'Property intelligence'}</h2>
- <p>{es?'Cada algoritmo analiza una pregunta fija: distrito, tipo de propiedad y transacción. Ejecutar es opcional; publicar sigue siendo gratis.':'Each algorithm analyzes a fixed district, property type and transaction question. Execution is optional; publishing remains free.'}</p>
+ <p>{es?'Cada algoritmo analiza una pregunta fija: distrito o, si no está establecido, cantón; tipo de propiedad y transacción. Ejecutar es opcional; publicar sigue siendo gratis.':'Each algorithm analyzes a fixed district or, when unavailable, canton, property type and transaction question. Execution is optional; publishing remains free.'}</p>
  {lenses.map(l=>{
  const reply=results[l.id]?.key===key?results[l.id]?.reply:undefined
  return <section className={styles.lens} key={l.id} data-lpi-lens={l.id}>
@@ -78,7 +78,6 @@ export default function ListingIntelligencePanel({context,language}:{context:Con
     <PositionNotRun
       language={language}
       listing
-      geographyLevel="district"
     />
   </div>
 )}

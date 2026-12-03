@@ -1,0 +1,10 @@
+const fs=require('fs'),ts=require('typescript'),assert=require('assert/strict');
+const file='lib/lpi-question.ts';
+const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+const mocks={'server-only':{},'./intelligence-room-filter-visibility':{hasRoomEligiblePropertyType:()=>true},'./bathroom-selection':{},'./lpi-published-snapshot':{},'./canonical-listing-reader':{},'./public-listings-server':{},'./supabase-admin':{},'./token-canonical-creation':{},'./listing-monetary-value':{},'./lpi-contract':{QuestionUnavailable:class extends Error{}}};
+const m={exports:{}};new Function('require','module','exports',code)(n=>mocks[n]??require(n),m,m.exports);
+const base={geography:[{term_type:'province',official_code:'3'},{term_type:'canton',official_code:'305'}],selections:[{dimension:'property_type',ontology_term_id:'42'},{dimension:'terrain',ontology_term_id:'43'}],facts:[]};
+let q=m.exports.evidenceQuestion(base,'sale','1');assert.deepEqual(q.geography,{level:'canton',officialCode:'305'});assert.equal(q.filters.canton,'305');assert.equal(q.filters.district,undefined);m.exports.requireLensQuestion(q,'matching');m.exports.requireLensQuestion(q,'frequency');
+q=m.exports.evidenceQuestion({...base,geography:[...base.geography,{term_type:'district',official_code:'30502'}]},'rent','1');assert.deepEqual(q.geography,{level:'district',officialCode:'30502'});assert.equal(q.filters.district,'30502');assert.equal(q.filters.canton,undefined);
+assert.throws(()=>m.exports.evidenceQuestion({...base,geography:base.geography.slice(0,1)},'sale','1'));assert.throws(()=>m.exports.requireLensQuestion({...q,filters:{transaction_type:'rent',district:'30502',property_type:'42'}},'matching'));
+console.log('PASS: canton fallback, district preservation, matching/frequency characteristic guard, missing canton rejection');

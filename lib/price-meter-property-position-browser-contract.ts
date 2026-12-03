@@ -5,7 +5,7 @@ export type PositionFailure = { state: Exclude<PositionState, 'ok'>; reason: str
 export type PositionConfiguration = {
   state: 'ok' | 'reference_definition_invalid'; listingId: string;
   geographies: Partial<Record<PositionGeography, PositionPlace>>;
-  normalizations: PositionNormalization[]; defaultGeography: 'district' | null;
+  normalizations: PositionNormalization[]; defaultGeography: 'district' | 'canton' | null;
   defaultNormalization: PositionNormalization; propertyType: { id: string; label: string };
   reason: 'ready' | 'district_not_established'
 }

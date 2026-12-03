@@ -21,10 +21,10 @@ export async function runListingLens(request:Request){
    bind:()=>bindQuestion(request.context),validate:q=>{requireLensQuestion(q,request.lens)},
    execute:async q=>{
     switch(request.lens){
-     case 'asking':return {kind:'asking' as const,value:await executeAskingPrice({version:1,transaction:q.transaction,geography:{level:'district',officialCode:q.district},propertyType:q.propertyType,filters:{semantics:{},facts:{}}},q.listingId)}
+     case 'asking':return {kind:'asking' as const,value:await executeAskingPrice({version:1,transaction:q.transaction,geography:q.geography,propertyType:q.propertyType,filters:{semantics:{},facts:{}}},q.listingId)}
      case 'matching':{const value=await getMarketMatches(q.filters,request.language),presentation=await marketPresentation(q.filters,request.language);return {kind:'matching' as const,value,...presentation}}
      case 'frequency':{const value=await getMarketScarcity(q.filters,request.language);return {kind:'frequency' as const,value:{...value,state:value.marketSize?'ESTABLISHED' as const:'EMPTY_BASE_MARKET' as const},...await marketPresentation(q.filters,request.language)}}
-     case 'position':{const config=await getPositionConfiguration(q.listingId!);if(!('geographies' in config)||config.defaultGeography!=='district')throw new QuestionUnavailable('Canonical Position configuration is unavailable');const input={listingId:q.listingId!,requestedGeographyLevel:'district' as const,requestedNormalizationBasis:config.defaultNormalization};const {result}=await executePropertyPositionWithWorkingEvidence(input,true);return {kind:'position' as const,value:toPositionDTO(result),fx:result.state==='ok'&&result.fx?{rate:result.fx.rate,effectiveDate:result.fx.effectiveDate,source:result.fx.source,resolutionMode:result.fx.resolutionMode}:null,request:input}}
+     case 'position':{const config=await getPositionConfiguration(q.listingId!);if(!('geographies' in config)||!config.defaultGeography)throw new QuestionUnavailable('Canonical Position configuration is unavailable');const input={listingId:q.listingId!,requestedGeographyLevel:config.defaultGeography,requestedNormalizationBasis:config.defaultNormalization};const {result}=await executePropertyPositionWithWorkingEvidence(input,true);return {kind:'position' as const,value:toPositionDTO(result),fx:result.state==='ok'&&result.fx?{rate:result.fx.rate,effectiveDate:result.fx.effectiveDate,source:result.fx.source,resolutionMode:result.fx.resolutionMode}:null,request:input}}
     }
    },fresh:async q=>{if(q.listingId&&await readRevision(q.listingId)!==q.revision)throw new QuestionUnavailable('Property changed during execution; run again explicitly')}
   })
@@ -33,7 +33,9 @@ export async function runListingLens(request:Request){
   if(error instanceof PackageCapabilityDenied)return {state:'access_required' as const}
   if(error instanceof QuestionUnavailable){
    const room=error.message==='ROOM_CONSTRAINT_NOT_APPLICABLE'
-   return {state:'undefined' as const,reason:room?(request.language==='es'?'Esta propiedad está clasificada como terreno u otro tipo sin filtros de habitaciones/baños. La evidencia canónica de habitaciones/baños se conserva, pero esta pregunta no puede ejecutarse sin eliminar esas restricciones.':'This property is classified as Land or another type without Bedroom/Bathroom filters. Its canonical room evidence is preserved, but this question cannot run without removing those constraints.'):error.message,reasonLanguage:room?request.language:'en' as const}
+   const geography=error.message==='Exact canton and property type are required.'||error.message==='Exact canton and property type required'
+   const reason=room?(request.language==='es'?'Esta propiedad está clasificada como terreno u otro tipo sin filtros de habitaciones/baños. La evidencia canónica de habitaciones/baños se conserva, pero esta pregunta no puede ejecutarse sin eliminar esas restricciones.':'This property is classified as Land or another type without Bedroom/Bathroom filters. Its canonical room evidence is preserved, but this question cannot run without removing those constraints.'):geography?(request.language==='es'?'Se requieren un cantón canónico exacto y un tipo de propiedad.':'An exact canonical canton and property type are required.'):error.message
+   return {state:'undefined' as const,reason,reasonLanguage:room||geography?request.language:'en' as const}
   }
   return {state:'error' as const}
  }

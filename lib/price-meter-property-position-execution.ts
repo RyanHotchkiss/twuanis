@@ -42,10 +42,10 @@ function configuration(row: PositionRow, date: string, fx: PriceMeterFxIdentity 
   }
   const type = row.canonicalEvidence.selections.find(s => s.dimension === 'property_type')!
   const normalizations = identity ? identity.availableNormalizationBases : ([normalized!.land,normalized!.construction]).flatMap(lens => lens ? [lens.normalizationBasis] : [])
-  return { state: geographies.district ? 'ok' : 'reference_definition_invalid', listingId: row.id, geographies, normalizations,
-    defaultGeography: geographies.district ? 'district' : null,
+  return { state: geographies.district || geographies.canton ? 'ok' : 'reference_definition_invalid', listingId: row.id, geographies, normalizations,
+    defaultGeography: geographies.district ? 'district' : geographies.canton ? 'canton' : null,
     defaultNormalization: normalizations.includes('construction') ? 'construction' : 'land',
-    propertyType: { id: type.ontology_term_id, label: type.term_name }, reason: geographies.district ? 'ready' : 'district_not_established' }
+    propertyType: { id: type.ontology_term_id, label: type.term_name }, reason: geographies.district || geographies.canton ? 'ready' : 'district_not_established' }
 }
 // Only called after the dedicated route has authorized the cookie-backed caller.
 export async function getPositionConfiguration(listingId: string): Promise<PositionConfiguration | PositionFailure> {

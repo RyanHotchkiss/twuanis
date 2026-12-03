@@ -11,7 +11,7 @@ export type Draft = Record<string,unknown>
 export type Context = {kind:'published';id:string;transaction:'sale'|'rent';snapshot?:string} | {kind:'draft';transaction:'sale'|'rent';draft:Draft}
 export type Request = {lens:Lens;context:Context;language:Lang}
 export type Filters = Record<string,string|undefined>
-export type Question = {transaction:'sale'|'rent';district:string;propertyType:string;filters:Filters;revision:string;listingId?:string;basis?:'land'|'construction';amount:number|null;currency:string|null;unsupported:string[]}
+export type Question = {transaction:'sale'|'rent';geography:{level:'district'|'canton';officialCode:string};propertyType:string;filters:Filters;revision:string;listingId?:string;basis?:'land'|'construction';amount:number|null;currency:string|null;unsupported:string[]}
 export class QuestionUnavailable extends Error {}
 export function lensDefinition(id:unknown){const lens=LPI_LENSES.find(l=>l.id===id);if(!lens)throw new QuestionUnavailable('Unknown lens');return lens}
 // Price is a marker, never a defining cohort input. Files and publication content

@@ -57,6 +57,8 @@ function query(b:CanonicalMarketBoundary,fields:readonly MarketScalarField[],hea
   // Each embedded inner relationship is an EXISTS-style filter of the parent
   // listings result. Empty embeds avoid transporting membership/presentation rows.
   const joins=b.membershipGroups.map((_,i)=>`m${i}:listings_ontology_terms!inner()`)
+  // Require canonical province, canton and property-type identities even for broad scopes.
+  joins.push(...['province','canton','property_type'].map((_,i)=>`required${i}:listings_ontology_terms!inner(ontology_terms!inner(term_type,level))`))
 
   if(b.participation==='asking_price'){
     joins.push(head ? 'marketplace_price_eligibility!inner()' : 'price_eligibility:marketplace_price_eligibility!inner(id)')
@@ -68,6 +70,9 @@ function query(b:CanonicalMarketBoundary,fields:readonly MarketScalarField[],hea
   let q:any=client.from('listings').select([...fields,...(!head&&evidenceCaptureActive()?['evidence_current_price:current_price::text','evidence_monthly_price:monthly_price::text','evidence_property_area:property_area::text','evidence_construction_area:construction_area::text']:[]),...joins].join(','),{count:'exact',head})
     .eq('canonical_domain_version',1).eq('listing_status','active')
   q=q.eq('transaction_type',b.transaction)
+  for(const [i,dimension] of ['province','canton','property_type'].entries()) q=q.eq(`required${i}.ontology_terms.term_type`,dimension).eq(`required${i}.ontology_terms.level`,i===0?1:i===1?2:1)
+  const price=b.transaction==='sale'?'current_price':'monthly_price'
+  q=q.in('currency',['CRC','USD']).gt(price,0).lt(price,'Infinity')
   b.membershipGroups.forEach((group,i)=>{q=q.in(`m${i}.ontology_term_id`,[...group])})
   for(const [field,r]of [['property_area',b.propertyArea],['construction_area',b.constructionArea]] as const)if(r){
     if(r.min!==null)q=q.gte(field,r.min)

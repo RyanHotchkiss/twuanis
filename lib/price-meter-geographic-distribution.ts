@@ -93,7 +93,7 @@ function geographyKey({
     level === 'province'
   ) {
 
-    return province
+    return province && canton
       ? `province:${province.id}`
       : null
   }
