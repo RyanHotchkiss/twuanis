@@ -1,5 +1,5 @@
 import 'server-only'
-import {hasCanonicalPriceEligibility} from './canonical-market-population'
+import {hasCanonicalPriceEligibility,hasCanonicalReviewEligibility} from './canonical-market-population'
 import {supabaseAdmin} from './supabase-admin'
 import {readCanonicalListingEvidence} from './canonical-listing-reader'
 import {validateGeographicRow} from './geography/dta-identity'
@@ -59,10 +59,10 @@ async function memberships(ids:string[],dimensions:Dimension[]):Promise<Map<stri
 async function structuralRows(ids:string[],transaction:'sale'|'rent',requireActive:boolean,dimensions:Dimension[]):Promise<StructuralRow[]>{
  if(!ids.length)return []
  const chars=await memberships(ids,dimensions),evidence=await readCanonicalListingEvidence(ids,{facts:[],semantics:['property_type']});const rows:StructuralRow[]=[]
- for(const batch of batches(ids)){let last='';const raw=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,'+(requireActive?'':'title,')+'canonical_domain_version,listing_status,transaction_type,property_area::text,construction_area::text',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{
+ for(const batch of batches(ids)){let last='';const raw=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,'+(requireActive?'':'title,')+'canonical_domain_version,listing_status,transaction_type,property_area::text,construction_area::text,review_eligibility:marketplace_review_eligibility(id)',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{
   if(!batch.includes(r.id)||r.id<=last||r.canonical_domain_version!==1||r.transaction_type!==transaction||r.listing_status==='deleted'||requireActive&&r.listing_status!=='active')fail();last=r.id
  });if(raw.length!==batch.length)fail()
- for(const r of raw){const ev=evidence.get(r.id)!,cs=chars.get(r.id)!,pt=cs.filter(c=>c.termType==='property_type');if(pt.length!==1||ev.selections[0]?.ontology_term_id!==String(pt[0].ontologyTermId))fail()
+ for(const r of raw){if(!hasCanonicalReviewEligibility(r))continue;const ev=evidence.get(r.id)!,cs=chars.get(r.id)!,pt=cs.filter(c=>c.termType==='property_type');if(pt.length!==1||ev.selections[0]?.ontology_term_id!==String(pt[0].ontologyTermId))fail()
   const geography={province:null,canton:null,district:null} as StructuralRow['geography'];for(const g of ev.geography)geography[g.term_type]=geo(g)
   const constructionArea=area(r.construction_area);const constructionIdentity=resolvePriceMeterAreaIdentity(r.construction_area===null?null:constructionArea??NaN)
   rows.push({id:r.id,title:!requireActive&&typeof r.title==='string'?r.title:'',transaction,propertyArea:area(r.property_area),constructionArea,constructionMissing:r.construction_area===null,propertyBasis:resolvePriceMeterPropertyBasis({propertyType:pt[0].slug,constructionArea:constructionIdentity}),geography,characteristics:cs,memberships:new Set(cs.map(c=>c.ontologyTermId))})
@@ -76,6 +76,7 @@ export async function establishSubject(q:Question,userId:string):Promise<Subject
   if(error)throw error
   if(!data||data.id!==s.listingId||data.canonical_domain_version!==1||data.listing_status==='deleted'||data.listing_status!=='active'&&data.owner_id!==userId||!['sale','rent'].includes(data.transaction_type))throw new ValuationSubjectUnavailable()
   const row=(await structuralRows([s.listingId],data.transaction_type,false,q.activeDimensions))[0]
+  if(!row)throw new ValuationSubjectUnavailable()
   return {row,kind:'listing',listingId:s.listingId,money:data.listing_status==='active'&&!hasCanonicalPriceEligibility(data)?{...data,current_price:null,monthly_price:null}:data}
  }
  const terms=await valuationTerms([s.province,s.canton,...(s.district===null?[]:[s.district]),s.propertyType,...Object.values(s.characteristics)])
@@ -111,5 +112,5 @@ export async function acquireStructuralPeers(subject:Subject,base:StructuralComp
 }
 export async function acquirePeerMoney(ids:string[],transaction:'sale'|'rent'):Promise<any[]>{
  const rows:any[]=[]
- for(const batch of batches(ids)){let last='';const found=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,title,canonical_domain_version,listing_status,transaction_type,current_price::text,monthly_price::text,currency,price_eligibility:marketplace_price_eligibility(id)',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{if(!batch.includes(r.id)||r.id<=last||r.canonical_domain_version!==1||r.listing_status!=='active'||r.transaction_type!==transaction)fail();last=r.id});if(found.length!==batch.length)fail();rows.push(...found.map(row=>hasCanonicalPriceEligibility(row)?row:{...row,current_price:null,monthly_price:null}))}return rows
+ for(const batch of batches(ids)){let last='';const found=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,title,canonical_domain_version,listing_status,transaction_type,current_price::text,monthly_price::text,currency,price_eligibility:marketplace_price_eligibility(id),review_eligibility:marketplace_review_eligibility(id)',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{if(!batch.includes(r.id)||r.id<=last||r.canonical_domain_version!==1||r.listing_status!=='active'||r.transaction_type!==transaction||!hasCanonicalReviewEligibility(r))fail();last=r.id});if(found.length!==batch.length)fail();rows.push(...found.map(row=>hasCanonicalPriceEligibility(row)?row:{...row,current_price:null,monthly_price:null}))}return rows
 }

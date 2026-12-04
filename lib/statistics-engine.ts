@@ -466,8 +466,8 @@ function average(values: number[]) {
                 if (geographicIds?.length === 0) return []
 
                 const listingQuery = () => {
-                  let query = supabase.from('listings')
-                    .select(listingSelect, { count: 'exact' })
+                  let query = supabaseAdmin.from('listings')
+                    .select(listingSelect+',marketplace_review_eligibility!inner()', { count: 'exact' })
                     .eq('listing_status', 'active')
                     .is('canonical_domain_version', null)
                   if (transaction_type === 'sale') {
@@ -1149,7 +1149,7 @@ export async function getMatchingListings(filters: MarketFilters, onGeographyLab
   }
   const query=()=>{
     let q=supabaseAdmin.from('listings').select(`id,title,images,canonical_domain_version,
-      transaction_type,currency,monthly_price,current_price,price_millions,price_eligibility:marketplace_price_eligibility(id),
+      transaction_type,currency,monthly_price,current_price,price_millions,marketplace_review_eligibility!inner(),price_eligibility:marketplace_price_eligibility(id),
       property_area,construction_area,created_at,province,canton,district`,{count:'exact'})
       .eq('canonical_domain_version',1).eq('listing_status','active')
     if (transaction_type) q=q.eq('transaction_type',transaction_type)

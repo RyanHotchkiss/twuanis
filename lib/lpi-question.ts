@@ -5,6 +5,7 @@ import {publishedListingSnapshot} from './lpi-published-snapshot'
 import type {CanonicalEvidence} from './canonical-listing-reader'
 import {readCanonicalListingEvidence} from './canonical-listing-reader'
 import {getPublicListingById} from './public-listings-server'
+import {hasCanonicalReviewEligibility} from './canonical-market-population'
 import {supabaseAdmin} from './supabase-admin'
 import {tokenCreationInput} from './token-canonical-creation'
 import {resolveListingOriginalMonetaryValue} from './listing-monetary-value'
@@ -62,4 +63,4 @@ export async function bindQuestion(context:Context):Promise<Question>{
  for(const [key,value] of Object.entries(facts)){if(!applicableAutomaticFact(key,s.property_type[0]))continue;const f=value as {kind:string;term?:string;value?:string;lower?:string|null;upper?:string|null;lower_inclusive?:boolean;upper_inclusive?:boolean};if(f.kind==='clear')continue;if(key==='bathrooms'){const c=validateBathroomConstraint(f.kind==='exact'?{kind:'exact',value:f.value}:f.kind==='category'?{kind:'category',termId:f.term}:{kind:'interval',lower:f.lower,upper:f.upper,lowerInclusive:f.lower_inclusive,upperInclusive:f.upper_inclusive});filters.bathrooms=encodeBathroomSelection([c]);continue}if(f.kind==='category'&&['bedrooms','bathrooms','parking'].includes(key)&&f.term)filters[key]=f.term;else unsupported.push(key)}
  return {transaction:context.transaction,geography,propertyType:s.property_type[0],filters,revision:JSON.stringify({geography:geo,semantics:s,facts,measurements:input.measurements}),amount:Number(input.money?.amount)>0?Number(input.money.amount):null,currency:input.money?.currency??null,unsupported}
 }
-export async function readRevision(id:string){const {data,error}=await supabaseAdmin.from('listings').select('canonical_revision::text,listing_status').eq('id',id).maybeSingle();if(error||!data||data.listing_status!=='active')throw new QuestionUnavailable('Property no longer published');return String(data.canonical_revision)}
+export async function readRevision(id:string){const {data,error}=await supabaseAdmin.from('listings').select('id,canonical_revision::text,listing_status,review_eligibility:marketplace_review_eligibility(id)').eq('id',id).maybeSingle();if(error||!data||data.listing_status!=='active'||!hasCanonicalReviewEligibility(data))throw new QuestionUnavailable('Property no longer published or review eligible');return String(data.canonical_revision)}

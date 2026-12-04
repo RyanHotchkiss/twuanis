@@ -1,0 +1,176 @@
+diff --git a/lib/canonical-market-population.ts b/lib/canonical-market-population.ts
+index 9c36c54..2097f1a 100644
+--- a/lib/canonical-market-population.ts
++++ b/lib/canonical-market-population.ts
+@@ -34,6 +34,13 @@ export function hasCanonicalPriceEligibility(row: Record<string, any>): boolean
+   if (typeof evidence !== 'object' || Array.isArray(evidence) || evidence.id !== row.id) fail()
+   return true
+ }
++export function hasCanonicalReviewEligibility(row: Record<string, any>): boolean {
++  if (!row || typeof row.id !== 'string' || !Object.hasOwn(row, 'review_eligibility')) fail()
++  const evidence = row.review_eligibility
++  if (evidence === null) return false
++  if (typeof evidence !== 'object' || Array.isArray(evidence) || evidence.id !== row.id) fail()
++  return true
++}
+ function validate(b:CanonicalMarketBoundary) {
+   if(!b||b.transaction!=='sale'&&b.transaction!=='rent'||
+       !Array.isArray(b.membershipGroups)||b.membershipGroups.length>32)fail()
+@@ -57,6 +64,8 @@ function query(b:CanonicalMarketBoundary,fields:readonly MarketScalarField[],hea
+   // Each embedded inner relationship is an EXISTS-style filter of the parent
+   // listings result. Empty embeds avoid transporting membership/presentation rows.
+   const joins=b.membershipGroups.map((_,i)=>`m${i}:listings_ontology_terms!inner()`)
++  // Review holds exclude the whole listing, including structural inventory.
++  joins.push('marketplace_review_eligibility!inner()')
+   // Require canonical province, canton and property-type identities even for broad scopes.
+   joins.push(...['province','canton','property_type'].map((_,i)=>`required${i}:listings_ontology_terms!inner(ontology_terms!inner(term_type,level))`))
+ 
+diff --git a/lib/lpi-question.ts b/lib/lpi-question.ts
+index b5d4995..3a4cb83 100644
+--- a/lib/lpi-question.ts
++++ b/lib/lpi-question.ts
+@@ -5,6 +5,7 @@ import {publishedListingSnapshot} from './lpi-published-snapshot'
+ import type {CanonicalEvidence} from './canonical-listing-reader'
+ import {readCanonicalListingEvidence} from './canonical-listing-reader'
+ import {getPublicListingById} from './public-listings-server'
++import {hasCanonicalReviewEligibility} from './canonical-market-population'
+ import {supabaseAdmin} from './supabase-admin'
+ import {tokenCreationInput} from './token-canonical-creation'
+ import {resolveListingOriginalMonetaryValue} from './listing-monetary-value'
+@@ -62,4 +63,4 @@ export async function bindQuestion(context:Context):Promise<Question>{
+  for(const [key,value] of Object.entries(facts)){if(!applicableAutomaticFact(key,s.property_type[0]))continue;const f=value as {kind:string;term?:string;value?:string;lower?:string|null;upper?:string|null;lower_inclusive?:boolean;upper_inclusive?:boolean};if(f.kind==='clear')continue;if(key==='bathrooms'){const c=validateBathroomConstraint(f.kind==='exact'?{kind:'exact',value:f.value}:f.kind==='category'?{kind:'category',termId:f.term}:{kind:'interval',lower:f.lower,upper:f.upper,lowerInclusive:f.lower_inclusive,upperInclusive:f.upper_inclusive});filters.bathrooms=encodeBathroomSelection([c]);continue}if(f.kind==='category'&&['bedrooms','bathrooms','parking'].includes(key)&&f.term)filters[key]=f.term;else unsupported.push(key)}
+  return {transaction:context.transaction,geography,propertyType:s.property_type[0],filters,revision:JSON.stringify({geography:geo,semantics:s,facts,measurements:input.measurements}),amount:Number(input.money?.amount)>0?Number(input.money.amount):null,currency:input.money?.currency??null,unsupported}
+ }
+-export async function readRevision(id:string){const {data,error}=await supabaseAdmin.from('listings').select('canonical_revision::text,listing_status').eq('id',id).maybeSingle();if(error||!data||data.listing_status!=='active')throw new QuestionUnavailable('Property no longer published');return String(data.canonical_revision)}
++export async function readRevision(id:string){const {data,error}=await supabaseAdmin.from('listings').select('id,canonical_revision::text,listing_status,review_eligibility:marketplace_review_eligibility(id)').eq('id',id).maybeSingle();if(error||!data||data.listing_status!=='active'||!hasCanonicalReviewEligibility(data))throw new QuestionUnavailable('Property no longer published or review eligible');return String(data.canonical_revision)}
+diff --git a/lib/property-price-valuation-data.ts b/lib/property-price-valuation-data.ts
+index 4f6368d..8160cfb 100644
+--- a/lib/property-price-valuation-data.ts
++++ b/lib/property-price-valuation-data.ts
+@@ -1,5 +1,5 @@
+ import 'server-only'
+-import {hasCanonicalPriceEligibility} from './canonical-market-population'
++import {hasCanonicalPriceEligibility,hasCanonicalReviewEligibility} from './canonical-market-population'
+ import {supabaseAdmin} from './supabase-admin'
+ import {readCanonicalListingEvidence} from './canonical-listing-reader'
+ import {validateGeographicRow} from './geography/dta-identity'
+@@ -59,10 +59,10 @@ async function memberships(ids:string[],dimensions:Dimension[]):Promise<Map<stri
+ async function structuralRows(ids:string[],transaction:'sale'|'rent',requireActive:boolean,dimensions:Dimension[]):Promise<StructuralRow[]>{
+  if(!ids.length)return []
+  const chars=await memberships(ids,dimensions),evidence=await readCanonicalListingEvidence(ids,{facts:[],semantics:['property_type']});const rows:StructuralRow[]=[]
+- for(const batch of batches(ids)){let last='';const raw=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,'+(requireActive?'':'title,')+'canonical_domain_version,listing_status,transaction_type,property_area::text,construction_area::text',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{
++ for(const batch of batches(ids)){let last='';const raw=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,'+(requireActive?'':'title,')+'canonical_domain_version,listing_status,transaction_type,property_area::text,construction_area::text,review_eligibility:marketplace_review_eligibility(id)',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{
+   if(!batch.includes(r.id)||r.id<=last||r.canonical_domain_version!==1||r.transaction_type!==transaction||r.listing_status==='deleted'||requireActive&&r.listing_status!=='active')fail();last=r.id
+  });if(raw.length!==batch.length)fail()
+- for(const r of raw){const ev=evidence.get(r.id)!,cs=chars.get(r.id)!,pt=cs.filter(c=>c.termType==='property_type');if(pt.length!==1||ev.selections[0]?.ontology_term_id!==String(pt[0].ontologyTermId))fail()
++ for(const r of raw){if(!hasCanonicalReviewEligibility(r))continue;const ev=evidence.get(r.id)!,cs=chars.get(r.id)!,pt=cs.filter(c=>c.termType==='property_type');if(pt.length!==1||ev.selections[0]?.ontology_term_id!==String(pt[0].ontologyTermId))fail()
+   const geography={province:null,canton:null,district:null} as StructuralRow['geography'];for(const g of ev.geography)geography[g.term_type]=geo(g)
+   const constructionArea=area(r.construction_area);const constructionIdentity=resolvePriceMeterAreaIdentity(r.construction_area===null?null:constructionArea??NaN)
+   rows.push({id:r.id,title:!requireActive&&typeof r.title==='string'?r.title:'',transaction,propertyArea:area(r.property_area),constructionArea,constructionMissing:r.construction_area===null,propertyBasis:resolvePriceMeterPropertyBasis({propertyType:pt[0].slug,constructionArea:constructionIdentity}),geography,characteristics:cs,memberships:new Set(cs.map(c=>c.ontologyTermId))})
+@@ -76,6 +76,7 @@ export async function establishSubject(q:Question,userId:string):Promise<Subject
+   if(error)throw error
+   if(!data||data.id!==s.listingId||data.canonical_domain_version!==1||data.listing_status==='deleted'||data.listing_status!=='active'&&data.owner_id!==userId||!['sale','rent'].includes(data.transaction_type))throw new ValuationSubjectUnavailable()
+   const row=(await structuralRows([s.listingId],data.transaction_type,false,q.activeDimensions))[0]
++  if(!row)throw new ValuationSubjectUnavailable()
+   return {row,kind:'listing',listingId:s.listingId,money:data.listing_status==='active'&&!hasCanonicalPriceEligibility(data)?{...data,current_price:null,monthly_price:null}:data}
+  }
+  const terms=await valuationTerms([s.province,s.canton,...(s.district===null?[]:[s.district]),s.propertyType,...Object.values(s.characteristics)])
+@@ -111,5 +112,5 @@ export async function acquireStructuralPeers(subject:Subject,base:StructuralComp
+ }
+ export async function acquirePeerMoney(ids:string[],transaction:'sale'|'rent'):Promise<any[]>{
+  const rows:any[]=[]
+- for(const batch of batches(ids)){let last='';const found=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,title,canonical_domain_version,listing_status,transaction_type,current_price::text,monthly_price::text,currency,price_eligibility:marketplace_price_eligibility(id)',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{if(!batch.includes(r.id)||r.id<=last||r.canonical_domain_version!==1||r.listing_status!=='active'||r.transaction_type!==transaction)fail();last=r.id});if(found.length!==batch.length)fail();rows.push(...found.map(row=>hasCanonicalPriceEligibility(row)?row:{...row,current_price:null,monthly_price:null}))}return rows
++ for(const batch of batches(ids)){let last='';const found=await completeValuationRows((a,b)=>supabaseAdmin.from('listings').select('id,title,canonical_domain_version,listing_status,transaction_type,current_price::text,monthly_price::text,currency,price_eligibility:marketplace_price_eligibility(id),review_eligibility:marketplace_review_eligibility(id)',{count:'exact'}).in('id',batch).order('id').range(a,b),r=>{if(!batch.includes(r.id)||r.id<=last||r.canonical_domain_version!==1||r.listing_status!=='active'||r.transaction_type!==transaction||!hasCanonicalReviewEligibility(r))fail();last=r.id});if(found.length!==batch.length)fail();rows.push(...found.map(row=>hasCanonicalPriceEligibility(row)?row:{...row,current_price:null,monthly_price:null}))}return rows
+ }
+diff --git a/lib/statistics-engine.ts b/lib/statistics-engine.ts
+index 7105a84..0a0c19f 100644
+--- a/lib/statistics-engine.ts
++++ b/lib/statistics-engine.ts
+@@ -466,8 +466,8 @@ function average(values: number[]) {
+                 if (geographicIds?.length === 0) return []
+ 
+                 const listingQuery = () => {
+-                  let query = supabase.from('listings')
+-                    .select(listingSelect, { count: 'exact' })
++                  let query = supabaseAdmin.from('listings')
++                    .select(listingSelect+',marketplace_review_eligibility!inner()', { count: 'exact' })
+                     .eq('listing_status', 'active')
+                     .is('canonical_domain_version', null)
+                   if (transaction_type === 'sale') {
+@@ -1149,7 +1149,7 @@ export async function getMatchingListings(filters: MarketFilters, onGeographyLab
+   }
+   const query=()=>{
+     let q=supabaseAdmin.from('listings').select(`id,title,images,canonical_domain_version,
+-      transaction_type,currency,monthly_price,current_price,price_millions,price_eligibility:marketplace_price_eligibility(id),
++      transaction_type,currency,monthly_price,current_price,price_millions,marketplace_review_eligibility!inner(),price_eligibility:marketplace_price_eligibility(id),
+       property_area,construction_area,created_at,province,canton,district`,{count:'exact'})
+       .eq('canonical_domain_version',1).eq('listing_status','active')
+     if (transaction_type) q=q.eq('transaction_type',transaction_type)
+diff --git a/scripts/verification/canonical-market-population.cjs b/scripts/verification/canonical-market-population.cjs
+index 967ffb5..b700fa3 100644
+--- a/scripts/verification/canonical-market-population.cjs
++++ b/scripts/verification/canonical-market-population.cjs
+@@ -9,7 +9,7 @@ function client(responses){const calls=[];return {calls,from(table){const ops=[[
+ function eq(a,b){assert.deepEqual(JSON.parse(JSON.stringify(a)),JSON.parse(JSON.stringify(b)));checks++}
+ async function fails(p){await assert.rejects(p);checks++}
+ (async()=>{
+-for(const n of [0,1,499,500,501,1001]){const rows=Array.from({length:n},(_,i)=>({id:id(i+1),property_area:123,title:'DO NOT PROJECT',m0:[{ontology_term_id:'10'}]}));const answers=[];for(let i=0;i<n||i===0;i+=500)answers.push({data:rows.slice(i,i+500),count:n,error:null});const c=client(answers),result=await api.readCanonicalMarketScalars(b,['property_area'],c);eq(result.length,n);eq(c.calls.length,Math.max(1,Math.ceil(n/500)));if(n)eq(Object.keys(result[0]),['id','property_area']);eq(c.calls[0],[['from','listings'],['select','id,property_area,m0:listings_ontology_terms!inner(),m1:listings_ontology_terms!inner(),required0:listings_ontology_terms!inner(ontology_terms!inner(term_type,level)),required1:listings_ontology_terms!inner(ontology_terms!inner(term_type,level)),required2:listings_ontology_terms!inner(ontology_terms!inner(term_type,level))',{count:'exact',head:false}],['eq','canonical_domain_version',1],['eq','listing_status','active'],['eq','transaction_type','sale'],['eq','required0.ontology_terms.term_type','province'],['eq','required0.ontology_terms.level',1],['eq','required1.ontology_terms.term_type','canton'],['eq','required1.ontology_terms.level',2],['eq','required2.ontology_terms.term_type','property_type'],['eq','required2.ontology_terms.level',1],['in','currency',['CRC','USD']],['gt','current_price',0],['lt','current_price','Infinity'],['in','m0.ontology_term_id',['10']],['in','m1.ontology_term_id',['20','21']],['gte','property_area',100],['lt','property_area',200],['lt','construction_area',90],['order','id'],['range',0,499]]);}
++for(const n of [0,1,499,500,501,1001]){const rows=Array.from({length:n},(_,i)=>({id:id(i+1),property_area:123,title:'DO NOT PROJECT',m0:[{ontology_term_id:'10'}]}));const answers=[];for(let i=0;i<n||i===0;i+=500)answers.push({data:rows.slice(i,i+500),count:n,error:null});const c=client(answers),result=await api.readCanonicalMarketScalars(b,['property_area'],c);eq(result.length,n);eq(c.calls.length,Math.max(1,Math.ceil(n/500)));if(n)eq(Object.keys(result[0]),['id','property_area']);eq(c.calls[0],[['from','listings'],['select','id,property_area,m0:listings_ontology_terms!inner(),m1:listings_ontology_terms!inner(),marketplace_review_eligibility!inner(),required0:listings_ontology_terms!inner(ontology_terms!inner(term_type,level)),required1:listings_ontology_terms!inner(ontology_terms!inner(term_type,level)),required2:listings_ontology_terms!inner(ontology_terms!inner(term_type,level))',{count:'exact',head:false}],['eq','canonical_domain_version',1],['eq','listing_status','active'],['eq','transaction_type','sale'],['eq','required0.ontology_terms.term_type','province'],['eq','required0.ontology_terms.level',1],['eq','required1.ontology_terms.term_type','canton'],['eq','required1.ontology_terms.level',2],['eq','required2.ontology_terms.term_type','property_type'],['eq','required2.ontology_terms.level',1],['in','currency',['CRC','USD']],['gt','current_price',0],['lt','current_price','Infinity'],['in','m0.ontology_term_id',['10']],['in','m1.ontology_term_id',['20','21']],['gte','property_area',100],['lt','property_area',200],['lt','construction_area',90],['order','id'],['range',0,499]]);}
+ const short=client([{data:[{id:id(1)}],count:2},{data:[{id:id(2)}],count:2}]);eq((await api.readCanonicalMarketScalars(b,[],short)).length,2);eq(short.calls[1].at(-1),['range',1,500]);
+ const count=client([{count:12,error:null}]);eq(await api.countCanonicalMarket(b,count),12);eq(count.calls[0][1][2].head,true);
+ for(const response of [{count:null},{count:1,error:{message:'failure'}},{count:-1},{count:1.5}])await fails(api.countCanonicalMarket(b,client([response])));
+@@ -26,5 +26,6 @@ await fails(api.readCanonicalMarketScalars(b,['images'],client([])));
+ {const c=client([{count:0}]);await api.countCanonicalMarket({...b,transaction:'rent'},c);eq(c.calls[0][4],['eq','transaction_type','rent']);} await fails(api.countCanonicalMarket({...b,transaction:null},client([])));
+ {const c=client([{count:0}]);eq(await api.countCanonicalMarket({...b,membershipGroups:[['9223372036854775807']]},c),0)} for(const identity of ['0','-9223372036854775808'])await fails(api.countCanonicalMarket({...b,membershipGroups:[[identity]]},client([])));
+ const eligible={id:id(1),price_eligibility:{id:id(1)}};eq(api.hasCanonicalPriceEligibility(eligible),true);eq(api.hasCanonicalPriceEligibility({id:id(1),price_eligibility:null}),false);for(const price_eligibility of [undefined,[],{},'bad',{id:id(2)}]){assert.throws(()=>api.hasCanonicalPriceEligibility({id:id(1),price_eligibility}));checks++} 
++eq(api.hasCanonicalReviewEligibility({id:id(1),review_eligibility:{id:id(1)}}),true);eq(api.hasCanonicalReviewEligibility({id:id(1),review_eligibility:null}),false);for(const review_eligibility of [undefined,[],{},'invalid',{id:id(2)}]){assert.throws(()=>api.hasCanonicalReviewEligibility({id:id(1),review_eligibility}));checks++}
+ console.log('CANONICAL MARKET POPULATION PASS:',checks,'offline assertions. No live database/network.');
+ })().catch(e=>{console.error(e);process.exitCode=1});
+diff --git a/supabase/migrations/149_duplicate_review_analytical_admission.sql b/supabase/migrations/149_duplicate_review_analytical_admission.sql
+new file mode 100644
+index 0000000..cd03eaa
+--- /dev/null
++++ b/supabase/migrations/149_duplicate_review_analytical_admission.sql
+@@ -0,0 +1,42 @@
++BEGIN;
++-- The structural admission boundary is independent of price-integrity evidence:
++-- price-ineligible inventory may still be structurally counted, but an applicable
++-- unresolved/rejected review case is never a population member.
++CREATE VIEW public.duplicate_review_eligible_marketplace_listings AS
++SELECT l.id FROM public.listings l
++WHERE NOT EXISTS (
++ SELECT 1 FROM twuanis_canonical_private.listing_duplicate_cases c
++ WHERE c.listing_id=l.id
++   AND COALESCE(c.status,'') NOT IN ('DIFFERENT_PROPERTIES','NO_MATCH_AFTER_REVISION')
++)
++AND NOT EXISTS (SELECT 1 FROM twuanis_canonical_private.owner_price_rejections r WHERE r.listing_id=l.id)
++AND (
++ twuanis_canonical_private.screen_listing_price_threshold(l.transaction_type,l.property_type,l.currency,
++  CASE WHEN l.transaction_type='sale' THEN l.current_price WHEN l.transaction_type='rent' THEN l.monthly_price END)->>'status' NOT IN ('BELOW_MINIMUM','OWNER_REVIEW')
++ OR EXISTS (SELECT 1 FROM twuanis_canonical_private.owner_price_approvals a
++  WHERE a.listing_id=l.id AND a.transaction_type=l.transaction_type AND a.property_type=l.property_type
++    AND a.currency=l.currency AND a.amount=CASE WHEN l.transaction_type='sale' THEN l.current_price WHEN l.transaction_type='rent' THEN l.monthly_price END)
++);
++REVOKE ALL ON public.duplicate_review_eligible_marketplace_listings FROM PUBLIC,anon,authenticated;
++GRANT SELECT ON public.duplicate_review_eligible_marketplace_listings TO service_role;
++CREATE FUNCTION public.marketplace_review_eligibility(p_listing public.listings)
++RETURNS SETOF public.duplicate_review_eligible_marketplace_listings
++LANGUAGE sql STABLE ROWS 1 SECURITY DEFINER SET search_path=pg_catalog AS $$
++ SELECT e.* FROM public.duplicate_review_eligible_marketplace_listings e WHERE e.id=p_listing.id
++$$;
++REVOKE ALL ON FUNCTION public.marketplace_review_eligibility(public.listings) FROM PUBLIC,anon,authenticated;
++GRANT EXECUTE ON FUNCTION public.marketplace_review_eligibility(public.listings) TO service_role;
++-- Preserve the existing installed view's output shape, current evidence and
++-- pending-evaluation rules. The extra intersection applies immediately to
++-- existing rows; it does not revise listings or historical evidence.
++CREATE OR REPLACE VIEW public.analytically_eligible_marketplace_listings
++WITH (security_invoker=true) AS
++ SELECT l.id FROM public.listings l
++ JOIN twuanis_canonical_private.listing_price_integrity_current c
++   ON c.listing_id=l.id AND c.canonical_revision=l.canonical_revision AND c.evaluator_version=4
++ JOIN public.duplicate_review_eligible_marketplace_listings r ON r.id=l.id
++ WHERE l.canonical_domain_version=1 AND l.listing_status='active'
++   AND c.freshness_status='CURRENT' AND c.analytical_eligible IS TRUE
++   AND NOT EXISTS (SELECT 1 FROM twuanis_canonical_private.price_integrity_pending p WHERE p.listing_id=l.id);
++NOTIFY pgrst, 'reload schema';
++COMMIT;

@@ -34,6 +34,13 @@ export function hasCanonicalPriceEligibility(row: Record<string, any>): boolean 
   if (typeof evidence !== 'object' || Array.isArray(evidence) || evidence.id !== row.id) fail()
   return true
 }
+export function hasCanonicalReviewEligibility(row: Record<string, any>): boolean {
+  if (!row || typeof row.id !== 'string' || !Object.hasOwn(row, 'review_eligibility')) fail()
+  const evidence = row.review_eligibility
+  if (evidence === null) return false
+  if (typeof evidence !== 'object' || Array.isArray(evidence) || evidence.id !== row.id) fail()
+  return true
+}
 function validate(b:CanonicalMarketBoundary) {
   if(!b||b.transaction!=='sale'&&b.transaction!=='rent'||
       !Array.isArray(b.membershipGroups)||b.membershipGroups.length>32)fail()
@@ -57,6 +64,8 @@ function query(b:CanonicalMarketBoundary,fields:readonly MarketScalarField[],hea
   // Each embedded inner relationship is an EXISTS-style filter of the parent
   // listings result. Empty embeds avoid transporting membership/presentation rows.
   const joins=b.membershipGroups.map((_,i)=>`m${i}:listings_ontology_terms!inner()`)
+  // Review holds exclude the whole listing, including structural inventory.
+  joins.push('marketplace_review_eligibility!inner()')
   // Require canonical province, canton and property-type identities even for broad scopes.
   joins.push(...['province','canton','property_type'].map((_,i)=>`required${i}:listings_ontology_terms!inner(ontology_terms!inner(term_type,level))`))
 
