@@ -1,6 +1,7 @@
 import JsonLd from '@/app/components/JsonLd'
 import {buildEntitySchema} from '@/lib/schema-engine'
 import Link from 'next/link'
+import {listingHref} from '@/lib/listing-route'
 
 import {
   getEntity,
@@ -370,7 +371,7 @@ export default async function EntityPage({
           {placedListings.map((listing) => (
             <Link
               key={listing.id}
-              href={`/en/buy/listing/${listing.id}`}
+              href={listingHref(listing.id,listing.transaction_type==='rent'?'rent':'sale','en')}
               style={{
                 display: 'block',
                 marginBottom: '1rem',

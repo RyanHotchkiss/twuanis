@@ -306,31 +306,17 @@ export async function getPublicListingsByIds(
     return []
   }
 
-  const {
-    data,
-    error
-  } =
-    await supabaseAdmin
-      .from('listings')
-      .select(
-        PUBLIC_LISTING_DISCOVERY_COLUMNS
-      )
-      .in(
-        'id',
-        uniqueListingIds
-      )
-      .eq(
-        'listing_status',
-        'active'
-      )
-
-  if (error) {
-    throw new Error(
-      `Public listing ID lookup failed: ${error.message}`
-    )
+  // Bound the REST request URI; preserve one hydration pass for the full result.
+  const listings: any[] = []
+  for (let offset=0; offset<uniqueListingIds.length; offset+=400) {
+    const batches=Array.from({length:4},(_,i)=>uniqueListingIds.slice(offset+i*100,offset+(i+1)*100)).filter(batch=>batch.length)
+    const responses=await Promise.all(batches.map(batch=>supabaseAdmin.from('listings').select(PUBLIC_LISTING_DISCOVERY_COLUMNS).in('id',batch).eq('listing_status','active')))
+    for(const {data,error} of responses){
+      if(error||!Array.isArray(data))throw new Error(`Public listing ID lookup failed: ${error?.message||'incomplete response'}`)
+      listings.push(...data)
+    }
   }
-
-  return hydrateCanonicalPopulation(data || [],existingEvidence,undefined,['property_type','utility','environment','terrain','accessibility','legal_status'],true)
+  return hydrateCanonicalPopulation(listings,existingEvidence,undefined,['property_type','utility','environment','terrain','accessibility','legal_status'],true,true,4)
 }
 export async function getPublicListingPage(transaction:PublicListingTransaction,filters:Record<string,unknown>,page:number,size:number,fx:number) {
  const {data,error}=await supabaseAdmin.rpc('read_marketplace_listing_page',{p_transaction:transaction,p_filters:filters,p_page:page-1,p_size:size,p_fx:fx,p_addon:canonicalAddonPlacementEnabled()})

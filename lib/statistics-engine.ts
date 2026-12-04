@@ -863,14 +863,18 @@ export function calculateStatistics(
 const readDistributionMemberships = cache(async (listingIds:string[]) => {
   // Bound the URL while retaining every membership and the original denominator.
   const data: {listing_id:string;ontology_terms:any}[] = []
-  for (const chunk of populationInputChunks(listingIds)) {
-    data.push(...await completePopulationRows<{listing_id:string;ontology_terms:any}>((from,to) =>
-      supabase.from('listings_ontology_terms')
-        .select(`listing_id,ontology_terms(id,term_name,term_name_en,term_type,slug,official_code)`,{count:'exact'})
-        .in('listing_id',chunk)
-        .order('listing_id').order('ontology_term_id')
-        .range(from,to)
+  const chunks = populationInputChunks(listingIds)
+  for (let offset=0; offset<chunks.length; offset+=4) {
+    const pages = await Promise.all(chunks.slice(offset,offset+4).map(chunk=>
+      completePopulationRows<{listing_id:string;ontology_terms:any}>((from,to) =>
+        supabase.from('listings_ontology_terms')
+          .select(`listing_id,ontology_terms(id,term_name,term_name_en,term_type,slug,official_code)`,{count:'exact'})
+          .in('listing_id',chunk)
+          .order('listing_id').order('ontology_term_id')
+          .range(from,to)
+      )
     ))
+    for (const page of pages) data.push(...page)
   }
 
   return data
@@ -1159,7 +1163,7 @@ export async function getMatchingListings(filters: MarketFilters, onGeographyLab
   }
   if (new Set(canonical.map(l=>l.id)).size!==canonical.length) throw new Error('Duplicate canonical population evidence.')
   canonical=canonical.map(row=>hasCanonicalPriceEligibility(row)?row:{...row,current_price:null,monthly_price:null,price_millions:null})
-  canonical=await hydrateCanonicalPopulation(canonical,undefined,[...new Set([...factDimensions,...(yearConstraint?['year_built']:[]),...(distance_to_paved_road_range?['distance_to_paved_road']:[])])])
+  canonical=await hydrateCanonicalPopulation(canonical,undefined,[...new Set([...factDimensions,...(yearConstraint?['year_built']:[]),...(distance_to_paved_road_range?['distance_to_paved_road']:[])])],undefined,false,true,4)
   canonical=canonical.filter(l=>(!property_area||matchesPropertyAreaConstraint(l.property_area,property_area)) &&
     (!construction_area||matchesConstructionAreaConstraint(l.construction_area,construction_area)))
   if (distance_to_paved_road_range) {

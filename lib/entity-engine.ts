@@ -94,22 +94,25 @@ export async function getEntity(
     .eq('parent_id', entity.id)
     .order('term_name', { ascending: true })
 
-  const { data: listingEdges } = await supabase
-    .from('listings_ontology_terms')
-    .select('listing_id')
-    .eq('ontology_term_id', entity.id)
-
-  const listingIds =
-    listingEdges?.map((edge) => edge.listing_id) || []
+  // Read all membership pages in stable order instead of relying on the API row cap.
+  const listingIds: string[] = []
+  for(let offset=0;;offset+=500){
+    const {data,error}=await supabase.from('listings_ontology_terms').select('listing_id')
+      .eq('ontology_term_id',entity.id).order('listing_id',{ascending:true}).range(offset,offset+499)
+    if(error||!Array.isArray(data))throw new Error(`Entity listing membership unavailable: ${error?.message||'incomplete response'}`)
+    listingIds.push(...data.map(edge=>String(edge.listing_id)))
+    if(data.length<500)break
+  }
+  const uniqueListingIds=[...new Set(listingIds)]
 
   let listings: any[] = []
 
     if (
-    listingIds.length > 0
+    uniqueListingIds.length > 0
   ) {
     const listingData =
       await getPublicListingsByIds(
-        listingIds, existingEvidence
+        uniqueListingIds, existingEvidence
       )
 
     const analyticalContext =
@@ -147,29 +150,27 @@ export async function getEntity(
 
   let relatedEntities: any[] = []
 
-  if (listingIds.length > 0) {
-    const { data: relatedEdges } = await supabase
-      .from('listings_ontology_terms')
-      .select('ontology_term_id')
-      .in('listing_id', listingIds)
-
-    const relatedIds = Array.from(
-      new Set(
-        relatedEdges
-          ?.map((edge) => edge.ontology_term_id)
-          .filter((id) => id !== entity.id) || []
-      )
-    )
-
-    if (relatedIds.length > 0) {
-      const { data: relatedTerms } = await supabase
-        .from('ontology_terms')
-        .select('*')
-        .in('id', relatedIds)
-        .order('term_type', { ascending: true })
-
-      relatedEntities = relatedTerms || []
+  if (uniqueListingIds.length > 0) {
+    const relatedIds = new Set<string>()
+    for(let i=0;i<uniqueListingIds.length;i+=400){
+      const batches=Array.from({length:4},(_,j)=>uniqueListingIds.slice(i+j*100,i+(j+1)*100)).filter(batch=>batch.length)
+      await Promise.all(batches.map(async batch=>{
+        for(let offset=0;;offset+=500){
+          const {data,error}=await supabase.from('listings_ontology_terms').select('listing_id,ontology_term_id')
+            .in('listing_id',batch).order('listing_id',{ascending:true}).order('ontology_term_id',{ascending:true}).range(offset,offset+499)
+          if(error||!Array.isArray(data))throw new Error(`Entity related membership unavailable: ${error?.message||'incomplete response'}`)
+          for(const edge of data)if(String(edge.ontology_term_id)!==String(entity.id))relatedIds.add(String(edge.ontology_term_id))
+          if(data.length<500)break
+        }
+      }))
     }
+    const ids=[...relatedIds]
+    for(let i=0;i<ids.length;i+=100){
+      const {data,error}=await supabase.from('ontology_terms').select('*').in('id',ids.slice(i,i+100))
+      if(error||!Array.isArray(data))throw new Error(`Entity related terms unavailable: ${error?.message||'incomplete response'}`)
+      relatedEntities.push(...data)
+    }
+    relatedEntities.sort((a,b)=>String(a.term_type).localeCompare(String(b.term_type)))
   }
 
   return {

@@ -1,4 +1,5 @@
 "use client"
+import type {InitialMarketplacePage} from './useMarketplacePage'
 import {BATHROOM_MINIMUM_OPTIONS} from '@/lib/bathroom-selection'
 
 import {useFavoriteIds} from '@/app/components/property-detail/useFavoriteIds'
@@ -67,15 +68,15 @@ import {
   matchesConstructionAreaRange
 } from '@/lib/marketplace-area-ranges'
 
-export default function HomePage() {
+export default function HomePage({initialPage}: {initialPage?: InitialMarketplacePage} = {}) {
   return (
     <Suspense fallback={null}>
-      <RentLeasePageContent />
+      <RentLeasePageContent initialPage={initialPage} />
     </Suspense>
   )
 }
 
-function RentLeasePageContent() {
+function RentLeasePageContent({initialPage}: {initialPage?: InitialMarketplacePage}) {
 const home = useHomeMarketplace()
 const embedded = home !== null
 
@@ -131,7 +132,7 @@ const navButton = {
   const [draftFilters,setFilters] = useState(filters)
   const appliedKey=JSON.stringify(filters)
   useEffect(()=>{setFilters(filters)},[appliedKey])
-  const listingPage=useMarketplacePage('rent','en',filters)
+  const listingPage=useMarketplacePage('rent','en',filters,true,initialPage)
   const properties=listingPage.listings, loading=listingPage.loading
   const [showadvanced_filters, setShowadvanced_filters] = useState(false)
   const [showProvinceOptions, setShowProvinceOptions] = useState(true)
@@ -1289,7 +1290,7 @@ const matchesFilters = (property: any) => {
                   }}
                   />
 )}
-<MarketplacePagination page={listingPage.page} pageSize={listingPage.pageSize} total={listingPage.count} language="en" onPage={listingPage.setPage} onSize={listingPage.setPageSize} loading={loading}/>
+<MarketplacePagination crawlPath={initialPage && listingPage.pageSize===100 && Object.values(filters).every(v=>typeof v==='string'?!v:Array.isArray(v)&&v.length===0) ? '/en/rent-lease' : undefined} page={listingPage.page} pageSize={listingPage.pageSize} total={listingPage.count} language="en" onPage={listingPage.setPage} onSize={listingPage.setPageSize} loading={loading}/>
               </div>
 
               </div>

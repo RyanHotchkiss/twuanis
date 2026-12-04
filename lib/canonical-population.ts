@@ -54,13 +54,13 @@ async function supplementaryLabels(listings: Array<{id:string; listing_origin?:u
   return out
 }
 
-export async function hydrateCanonicalPopulation<T extends {id:string;canonical_domain_version?:number|null;transaction_type?:string|null}>(listings:T[], existingEvidence: ReadonlyMap<string,CanonicalEvidence> = new Map(), factDimensions: string[] = ['bedrooms','bathrooms','parking','year_built'], semanticDimensions: string[] = ['property_type'], includePresentation = false, includeSupplementary = true) {
+export async function hydrateCanonicalPopulation<T extends {id:string;canonical_domain_version?:number|null;transaction_type?:string|null}>(listings:T[], existingEvidence: ReadonlyMap<string,CanonicalEvidence> = new Map(), factDimensions: string[] = ['bedrooms','bathrooms','parking','year_built'], semanticDimensions: string[] = ['property_type'], includePresentation = false, includeSupplementary = true, evidenceConcurrency = 1) {
   const canonical = listings.filter(l=>l.canonical_domain_version===1)
   if (!canonical.length) return listings
   const acquired = await readCanonicalListingEvidence(canonical.filter(l=>!existingEvidence.has(l.id)).map(l=>l.id),{
     facts:factDimensions,
     semantics:semanticDimensions,
-  })
+  },undefined,evidenceConcurrency)
   const evidence = new Map([...existingEvidence,...acquired])
   // Presentation labels are acquired once per listing batch, never per card.
   const presentationLabels: Record<string,{en:string|null;es:string|null}> = {}

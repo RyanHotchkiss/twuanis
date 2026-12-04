@@ -278,14 +278,28 @@ async function backfillBccrHistory(
  */
 
 
-export async function getHistoricalUsdToCrcRate(
-  analyticalDate:
-    string
-): Promise<ResolvedFxRate> {
+// The supported currency pair, rate type and source are fixed by this service;
+// the analytical date therefore completes its observation identity.
+const inFlightRates = new Map<string, Promise<ResolvedFxRate>>()
 
-  validateIsoDate(
-    analyticalDate
-  )
+export async function getHistoricalUsdToCrcRate(
+  analyticalDate: string
+): Promise<ResolvedFxRate> {
+  validateIsoDate(analyticalDate)
+  const pending = inFlightRates.get(analyticalDate)
+  if (pending) return pending
+  const acquisition = resolveHistoricalUsdToCrcRate(analyticalDate)
+  inFlightRates.set(analyticalDate, acquisition)
+  try {
+    return await acquisition
+  } finally {
+    if (inFlightRates.get(analyticalDate) === acquisition) inFlightRates.delete(analyticalDate)
+  }
+}
+
+async function resolveHistoricalUsdToCrcRate(
+  analyticalDate: string
+): Promise<ResolvedFxRate> {
 
 
   /*

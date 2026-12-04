@@ -1,4 +1,5 @@
 "use client"
+import type {InitialMarketplacePage} from './useMarketplacePage'
 import {BATHROOM_MINIMUM_OPTIONS} from '@/lib/bathroom-selection'
 
 import {useFavoriteIds} from '@/app/components/property-detail/useFavoriteIds'
@@ -71,15 +72,15 @@ import {
   matchesConstructionAreaRange
 } from '@/lib/marketplace-area-ranges'
 
-export default function HomePage({bankOnly = false}: {bankOnly?: boolean} = {}) {
+export default function HomePage({bankOnly = false, initialPage}: {bankOnly?: boolean; initialPage?: InitialMarketplacePage} = {}) {
   return (
     <Suspense fallback={null}>
-      <BuyPageContent bankOnly={bankOnly} />
+      <BuyPageContent bankOnly={bankOnly} initialPage={initialPage} />
     </Suspense>
   )
 }
 
-function BuyPageContent({bankOnly}: {bankOnly: boolean}) {
+function BuyPageContent({bankOnly, initialPage}: {bankOnly: boolean; initialPage?: InitialMarketplacePage}) {
 const home = useHomeMarketplace()
 const embedded = home !== null
 const market = bankOnly ? 'bank' : 'private'
@@ -140,7 +141,7 @@ const navButton = {
   const [draftFilters,setFilters] = useState(filters)
   const appliedKey=JSON.stringify(filters)
   useEffect(()=>{setFilters(filters)},[appliedKey])
-  const listingPage=useMarketplacePage('sale','es',filters, !bankOnly)
+  const listingPage=useMarketplacePage('sale','es',filters, !bankOnly, initialPage)
   const properties=listingPage.listings, loading=listingPage.loading
   const [showadvanced_filters, setShowadvanced_filters] = useState(false)
   const [showProvinceOptions, setShowProvinceOptions] = useState(true)
@@ -1322,7 +1323,7 @@ const filteredProperties = market === 'bank'
                   }
                 }}
               />}
-{market !== 'bank' && <MarketplacePagination page={listingPage.page} pageSize={listingPage.pageSize} total={listingPage.count} language="es" onPage={listingPage.setPage} onSize={listingPage.setPageSize} loading={loading}/>}</div>
+{market !== 'bank' && <MarketplacePagination crawlPath={initialPage && listingPage.pageSize===100 && Object.values(filters).every(v=>typeof v==='string'?!v:Array.isArray(v)&&v.length===0) ? '/es/comprar' : undefined} page={listingPage.page} pageSize={listingPage.pageSize} total={listingPage.count} language="es" onPage={listingPage.setPage} onSize={listingPage.setPageSize} loading={loading}/>}</div>
           </div>
 
                                 

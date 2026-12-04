@@ -266,6 +266,25 @@ async function getExistingObservation(
 }
 
 
+function verifyExistingObservation(existing: StoredFxRate, observation: BccrFxObservation): FxRegistryResult {
+  if (existing.base_currency !== observation.baseCurrency ||
+      existing.quote_currency !== observation.quoteCurrency ||
+      existing.rate_type !== observation.rateType ||
+      existing.effective_date !== observation.effectiveDate ||
+      existing.source !== observation.source) {
+    throw new Error('FX registry observation identity or provenance mismatch.')
+  }
+  const existingRate = normalizeStoredRate(existing.rate)
+  if (existingRate !== observation.rate) {
+    throw new Error([
+      'FX historical conflict detected.', observation.source, observation.rateType,
+      observation.effectiveDate, `stored=${existingRate}`, `incoming=${observation.rate}`
+    ].join(' '))
+  }
+  return {status:'duplicate', observation}
+}
+
+
 /*
  * ---------------------------------------------------------
  * PERSISTENCE
@@ -289,48 +308,7 @@ export async function registerFxObservation(
     )
 
 
-  if (existing) {
-
-    const existingRate =
-      normalizeStoredRate(
-        existing.rate
-      )
-
-
-    if (
-      existingRate ===
-        observation.rate
-    ) {
-      return {
-        status:
-          'duplicate',
-
-        observation
-      }
-    }
-
-
-    /*
-     * CRITICAL:
-     *
-     * Same canonical identity,
-     * different historical rate.
-     *
-     * Never update it automatically.
-     */
-
-    throw new Error(
-      [
-        'FX historical conflict detected.',
-        `${observation.source}`,
-        `${observation.rateType}`,
-        `${observation.effectiveDate}`,
-        `stored=${existingRate}`,
-        `incoming=${observation.rate}`
-      ].join(' ')
-    )
-  }
-
+  if (existing) return verifyExistingObservation(existing, observation)
 
   const {
     error
@@ -361,6 +339,11 @@ export async function registerFxObservation(
 
 
   if (error) {
+    if (error.code === '23505' && error.message.includes('fx_rates_canonical_observation_unique')) {
+      // Another request may have registered this identity after our first read.
+      const concurrent = await getExistingObservation(observation)
+      if (concurrent) return verifyExistingObservation(concurrent, observation)
+    }
     throw new Error(
       `Unable to register FX observation: ${error.message}`
     )

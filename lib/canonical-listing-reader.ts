@@ -78,29 +78,33 @@ export function validateCanonicalEvidence(row: CanonicalEvidence) {
 export async function readCanonicalListingEvidence(
   listingIds: string[], dimensions: { facts: string[]; semantics: string[] },
   client: Pick<typeof supabaseAdmin,'rpc'> = supabaseAdmin,
+  concurrency = 1,
 ): Promise<Map<string,CanonicalEvidence>> {
   if (listingIds.some(id => !uuid.test(id)) ||
       dimensions.facts.some(d => !factDimensions.includes(d)) ||
       dimensions.semantics.some(d => !semanticDimensions.includes(d))) fail()
   const ids = [...new Set(listingIds)]
   const result = new Map<string,CanonicalEvidence>()
-  for (let offset=0; offset<ids.length; offset+=CANONICAL_READER_BATCH) {
-    const batch = ids.slice(offset,offset+CANONICAL_READER_BATCH)
-    const {data,error} = await client.rpc('read_canonical_listing_evidence',{
+  const width = Math.max(1, Math.min(4, Math.floor(concurrency) || 1))
+  for (let offset=0; offset<ids.length; offset+=CANONICAL_READER_BATCH*width) {
+    const batches = Array.from({length:width},(_,i)=>ids.slice(offset+i*CANONICAL_READER_BATCH,offset+(i+1)*CANONICAL_READER_BATCH)).filter(batch=>batch.length)
+    const responses = await Promise.all(batches.map(batch=>client.rpc('read_canonical_listing_evidence',{
       p_listing_ids:batch,p_fact_dimensions:dimensions.facts,p_semantic_dimensions:dimensions.semantics,
-    })
-    if (error) throw error
-    if (!Array.isArray(data)) fail()
-    for (const raw of data) {
-      const row = validateCanonicalEvidence(raw)
-      if (!batch.includes(row.listing_id) || result.has(row.listing_id) ||
-          row.facts.some(f => !dimensions.facts.includes(f.dimension)) ||
-          row.selections.some(s => !dimensions.semantics.includes(s.dimension))) fail()
-      if (dimensions.semantics.includes('property_type') && row.selections.filter(s => s.dimension === 'property_type').length !== 1) fail()
-      result.set(row.listing_id,row)
+    })))
+    for (let i=0;i<batches.length;i++) {
+      const batch=batches[i], {data,error}=responses[i]
+      if (error) throw error
+      if (!Array.isArray(data)) fail()
+      for (const raw of data) {
+        const row = validateCanonicalEvidence(raw)
+        if (!batch.includes(row.listing_id) || result.has(row.listing_id) ||
+            row.facts.some(f => !dimensions.facts.includes(f.dimension)) ||
+            row.selections.some(s => !dimensions.semantics.includes(s.dimension))) fail()
+        if (dimensions.semantics.includes('property_type') && row.selections.filter(s => s.dimension === 'property_type').length !== 1) fail()
+        result.set(row.listing_id,row)
+      }
+      if (batch.some(id => !result.has(id))) fail()
     }
-    // This adapter is called with already-discriminated canonical identities.
-    if (batch.some(id => !result.has(id))) fail()
   }
   return result
 }

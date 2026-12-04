@@ -1,4 +1,5 @@
 "use client"
+import type {InitialMarketplacePage} from './useMarketplacePage'
 import {BATHROOM_MINIMUM_OPTIONS} from '@/lib/bathroom-selection'
 
 import {useFavoriteIds} from '@/app/components/property-detail/useFavoriteIds'
@@ -68,15 +69,15 @@ import {
   matchesConstructionAreaRange
 } from '@/lib/marketplace-area-ranges'
 
-export default function HomePage() {
+export default function HomePage({initialPage}: {initialPage?: InitialMarketplacePage} = {}) {
   return (
     <Suspense fallback={null}>
-      <BuyPageContent />
+      <BuyPageContent initialPage={initialPage} />
     </Suspense>
   )
 }
 
-function BuyPageContent() {
+function BuyPageContent({initialPage}: {initialPage?: InitialMarketplacePage}) {
 const home = useHomeMarketplace()
 const embedded = home !== null
 const [desktopSidebarCollapsed,setDesktopSidebarCollapsed] = useState(false)
@@ -133,7 +134,7 @@ const navButton = {
   const [draftFilters,setFilters] = useState(filters)
   const appliedKey=JSON.stringify(filters)
   useEffect(()=>{setFilters(filters)},[appliedKey])
-  const listingPage=useMarketplacePage('rent','es',filters)
+  const listingPage=useMarketplacePage('rent','es',filters,true,initialPage)
   const properties=listingPage.listings, loading=listingPage.loading
   const [showadvanced_filters, setShowadvanced_filters] = useState(false)
   const [showProvinceOptions, setShowProvinceOptions] = useState(true)
@@ -1290,7 +1291,7 @@ const matchesFilters = (property: any) => {
             }}
           />
 )}
-<MarketplacePagination page={listingPage.page} pageSize={listingPage.pageSize} total={listingPage.count} language="es" onPage={listingPage.setPage} onSize={listingPage.setPageSize} loading={loading}/>
+<MarketplacePagination crawlPath={initialPage && listingPage.pageSize===100 && Object.values(filters).every(v=>typeof v==='string'?!v:Array.isArray(v)&&v.length===0) ? '/es/alquilar-arrendar' : undefined} page={listingPage.page} pageSize={listingPage.pageSize} total={listingPage.count} language="es" onPage={listingPage.setPage} onSize={listingPage.setPageSize} loading={loading}/>
         </div>
 
           </div>

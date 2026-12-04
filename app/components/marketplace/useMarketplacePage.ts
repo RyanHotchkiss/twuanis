@@ -1,15 +1,21 @@
 'use client'
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
+export type InitialMarketplacePage = {page:number; count:number; listings:any[]}
 import {readBuyBankPage} from '@/app/actions/remates-buy'
 import {resolveListingImages} from '@/app/utils/resolveListingImages'
 import {createListingId} from '@/lib/createListingId'
-export function useMarketplacePage(market:'sale'|'rent'|'bank',language:'en'|'es',filters:Record<string,unknown>,enabled=true){
- const [pageSize,setSize]=useState(100),[position,setPosition]=useState({key:'',page:1})
- const key=JSON.stringify({market,filters,pageSize}),page=position.key===key?position.page:1
+export function useMarketplacePage(market:'sale'|'rent'|'bank',language:'en'|'es',filters:Record<string,unknown>,enabled=true,initial?:InitialMarketplacePage){
+ const [pageSize,setSize]=useState(100)
+ const key=JSON.stringify({market,filters,pageSize})
+ const [position,setPosition]=useState(()=>({key:initial?key:'',page:initial?.page??1}))
+ const page=position.key===key?position.page:1
  const requestKey=JSON.stringify({key,page})
- const [result,setResult]=useState<{key:string;listings:any[];count:number;error:boolean}>({key:'',listings:[],count:0,error:false})
+ const [result,setResult]=useState<{key:string;listings:any[];count:number;error:boolean}>(()=>initial?{key:requestKey,listings:initial.listings.map(l=>({...l,id:createListingId(l),images:resolveListingImages(l.images)})),count:initial.count,error:false}:{key:'',listings:[],count:0,error:false})
+ const initialRequest=useRef(initial?requestKey:null)
  useEffect(()=>{
   if(!enabled)return
+  if(initialRequest.current===requestKey)return
+  initialRequest.current=null
   const controller=new AbortController();let cancelled=false
   async function load(){try{
    let listings:any[],count:number

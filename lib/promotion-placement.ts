@@ -340,17 +340,15 @@ export async function resolveMarketplacePlacement<
    */
 
 
-  const entitlementBatch =
-    await resolveListingEntitlementsBatch({
-      supabase,
-
-      listingIds,
-
-      includeInactive:
-        true,
-
-      now
-    })
+  // Geographic pages can contain more IDs than fit in a REST request URL.
+  // Resolve bounded cohorts while retaining the same timestamp and safeguards.
+  const byListingId: Awaited<ReturnType<typeof resolveListingEntitlementsBatch>>['byListingId'] = {}
+  for (let offset = 0; offset < listingIds.length; offset += 400) {
+    const batches = Array.from({length:4},(_,i)=>listingIds.slice(offset+i*100,offset+(i+1)*100)).filter(batch=>batch.length)
+    const resolved = await Promise.all(batches.map(listingIds=>resolveListingEntitlementsBatch({supabase,listingIds,includeInactive:true,now})))
+    for (const batch of resolved) Object.assign(byListingId, batch.byListingId)
+  }
+  const entitlementBatch = {byListingId}
 
 
   const promotionStateByListingId:

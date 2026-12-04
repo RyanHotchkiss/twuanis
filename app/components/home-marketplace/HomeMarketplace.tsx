@@ -134,8 +134,8 @@ function HomeContent(props:Props) {
       <HomeEngineCards language={language} categoryPaging initiallyOpen={orienting} onInteract={interact}/>
       <div id="home-mobile-filter-arrow" className={styles.mobileFilterArrow}/>
       <div className={styles.transactions} role="group" aria-label={language === 'es' ? 'Tipo de transacción' : 'Transaction type'}>
-        <button type="button" data-market="sale" aria-pressed={mode === 'sale'} onClick={() => switchMode('sale')}>{language === 'es' ? 'EN VENTA' : 'FOR SALE'}</button>
-        <button type="button" data-market="rent" aria-pressed={mode === 'rent'} onClick={() => switchMode('rent')}>{language === 'es' ? 'EN ALQUILER / ARRENDAMIENTO' : 'FOR RENT / LEASE'}</button>
+        <a href={language === 'es' ? '/es/comprar' : '/en/buy'} role="button" data-market="sale" aria-pressed={mode === 'sale'} onClick={e => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) { e.preventDefault(); switchMode('sale') } }}>{language === 'es' ? 'EN VENTA' : 'FOR SALE'}</a>
+        <a href={language === 'es' ? '/es/alquilar-arrendar' : '/en/rent-lease'} role="button" data-market="rent" aria-pressed={mode === 'rent'} onClick={e => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) { e.preventDefault(); switchMode('rent') } }}>{language === 'es' ? 'EN ALQUILER / ARRENDAMIENTO' : 'FOR RENT / LEASE'}</a>
         <button type="button" data-market="bank" aria-pressed={mode === 'bank'} onClick={() => switchMode('bank')}>{language === 'es' ? 'PROPIEDADES BANCARIAS Y REMATES' : 'BANK PROPERTIES & REMATES'}</button>
       </div>
 
